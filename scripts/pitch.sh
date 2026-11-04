@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-if [[ ! -x "$PROJECT_DIR/backend/.venv/bin/python" || ! -f "$PROJECT_DIR/frontend/.next/BUILD_ID" ]]; then
+if [[ ! -x "$PROJECT_DIR/backend/.venv/bin/python" || ! -f "$PROJECT_DIR/frontend/dist/index.html" ]]; then
   echo "Prepare before the pitch: install dependencies, then run npm run build in frontend."
   exit 1
 fi
 export RIPPLE_ENV=development
 export RIPPLE_OFFLINE=1
-export NEXT_TELEMETRY_DISABLED=1
 pids=()
 cleanup() { for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done; }
 trap cleanup EXIT

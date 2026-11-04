@@ -1,4 +1,3 @@
-"use client";
 import { useState } from "react";
 import { FileCheck2, LockKeyhole, UploadCloud } from "lucide-react";
 import type { EventView, Task } from "./types";

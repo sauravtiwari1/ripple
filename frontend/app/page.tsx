@@ -1,7 +1,11 @@
-"use client";
-import { useCallback, useEffect, useRef, useState } from "react";
-import dynamic from "next/dynamic";
-import Link from "next/link";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import TaskDetail from "@/components/task-detail";
 import Dialog from "@/components/dialog";
 import {
@@ -73,14 +77,18 @@ import {
   verdictTone,
   levelLabel,
 } from "@/components/types";
-const Graph = dynamic(() => import("@/components/workflow-graph"), {
-  ssr: false,
-  loading: () => (
-    <div className="panel graph-panel loading">
-      <Loader2 className="spin" /> Preparing workflow…
-    </div>
-  ),
-});
+const LazyGraph = lazy(() => import("@/components/workflow-graph"));
+const Graph = (props: React.ComponentProps<typeof LazyGraph>) => (
+  <Suspense
+    fallback={
+      <div className="panel graph-panel loading">
+        <Loader2 className="spin" /> Loading…
+      </div>
+    }
+  >
+    <LazyGraph {...props} />
+  </Suspense>
+);
 const demoUsers = [
   { id: "rha-treasurer", label: "Maya · RHA Treasurer" },
   { id: "rha-advisor", label: "Jordan · RHA Advisor" },
@@ -700,9 +708,9 @@ function Workspace() {
         Skip to event workspace
       </a>
       <aside className="rail">
-        <Link className="rail-logo" href="/" aria-label="RIPPLE home">
+        <a className="rail-logo" href="/" aria-label="RIPPLE home">
           <Waves size={26} />
-        </Link>
+        </a>
         <button
           className={tab === "workspace" ? "active" : ""}
           aria-label="Event workspace"
@@ -733,10 +741,10 @@ function Workspace() {
       </aside>
       <div className="application">
         <header className="topbar">
-          <Link className="brand" href="/">
+          <a className="brand" href="/">
             RIPPLE
             <span className="brand-divider" />
-          </Link>
+          </a>
           <div className="org-select">
             <span className="org-icon">
               <Users size={15} />

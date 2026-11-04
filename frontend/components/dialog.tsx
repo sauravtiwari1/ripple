@@ -1,4 +1,3 @@
-"use client";
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 export default function Dialog({
