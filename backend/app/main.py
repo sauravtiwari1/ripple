@@ -33,6 +33,7 @@ from app.models import (
 from app.schemas import (
     PLAN_FIELDS,
     Assignment,
+    AssistantRequest,
     DemoSession,
     EventCreate,
     FactUpdate,
@@ -48,6 +49,9 @@ from app.schemas.responses import (
     TaskResponse,
 )
 from app.seed import DEMO_USERS, SAMPLES, SCENARIO_DATE, initialize
+from app.services.assistant import llm
+from app.services.assistant.package import apply_wording, build_package
+from app.services.assistant.parser import local_parse, merge
 from app.services.documents.packet import compile_packet
 from app.services.extraction.parser import extract_pdf
 from app.services.policy.engine import evaluate
@@ -254,6 +258,7 @@ def event_view(db, event, user):
                 visible_guidance(db, event.org_id), key=lambda g: (g["level"], -g["id"])
             )
         ],
+        "package": build_package(analysis, f.data),
         "packet_completeness": round(completed / max(1, len(tasks)) * 100),
         "scenario_date": str(SCENARIO_DATE),
     }
@@ -405,6 +410,58 @@ def simulate(event_id: int, body: FactUpdate, user=Depends(identity), db=Depends
     view["analysis"] = analysis
     db.commit()
     return view
+
+
+@app.post("/api/events/{event_id}/assistant")
+def assistant(event_id: int, body: AssistantRequest, user=Depends(identity), db=Depends(get_db)):
+    """The student describes the event; RIPPLE updates the plan and answers with a package.
+
+    An LLM (if configured) may only read the description into plan facts and reword
+    the package. Every verdict, date, and amount still comes from the rules engine."""
+    event, _ = event_access(db, user, event_id, True)
+    meta = {"source": "rules", "model": None, "llm_calls": 0, "note": None}
+    draft = None
+    if llm.enabled():
+        try:
+            meta["llm_calls"] += 1
+            draft = llm.extract(body.text, SCENARIO_DATE)
+            meta.update(source="assistant", model=llm.model())
+        except Exception:
+            meta["note"] = "The online assistant was unavailable, so RIPPLE read it directly."
+    if draft is None:
+        draft = local_parse(body.text, SCENARIO_DATE)
+    facts = db.get(EventFacts, event.id).data
+    planned = QuoteFacts.model_validate(merge(facts, draft))
+    update_facts(db, event, user, FactUpdate(facts=planned, confirmed=False))
+    view = event_view(db, event, user)
+    package = view["package"]
+    if llm.enabled() and meta["source"] == "assistant":
+        try:
+            meta["llm_calls"] += 1
+            wording = llm.reword(package)
+            package = apply_wording(
+                package, wording.headline, {line.id: line.text for line in wording.lines}
+            )
+        except Exception:
+            pass
+    event.llm_calls += meta["llm_calls"]
+    audit(
+        db,
+        event,
+        user,
+        "assistant_planned",
+        {"source": meta["source"], "llm_calls": meta["llm_calls"]},
+    )
+    db.commit()
+    understood = draft.model_dump(mode="json", exclude_none=True)
+    if not understood.get("activities"):
+        understood.pop("activities", None)
+    return {"view": view, "package": package, "understood": understood, "assistant": meta}
+
+
+@app.get("/api/assistant/status")
+def assistant_status(user=Depends(identity)):
+    return {"online": llm.enabled(), "model": llm.model() if llm.enabled() else None}
 
 
 @app.post("/api/events/{event_id}/analyze", response_model=AnalysisResponse)

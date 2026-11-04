@@ -147,3 +147,9 @@ class GuidanceCreate(BaseModel):
     evidence_document_id: int | None = None
     fictional: bool = False
     _screen = field_validator("question", "answer", "office")(ensure_safe_text)
+
+
+class AssistantRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=3, max_length=2000)
+    _screen = field_validator("text")(ensure_safe_text)

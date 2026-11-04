@@ -56,7 +56,7 @@ DEMO_USERS = {
 
 
 def pdf(path, poisoned=False, receipt=False):
-    c = canvas.Canvas(str(path))
+    c = canvas.Canvas(str(path), invariant=1)  # byte-stable fixtures across reseeds
     c.setTitle("RIPPLE fictional sample — not a real financial record")
     c.setFillColorRGB(0.08, 0.13, 0.19)
     c.rect(0, 735, 600, 108, fill=1, stroke=0)

@@ -198,6 +198,34 @@ RULES = {
 
 D = Decimal
 
+# One plain line per requirement, for the student-facing package.
+SHORT = {
+    "funding": "Confirm who's paying",
+    "register": "Submit the Eagle Hub event form",
+    "org_registration": "Re-register your org each spring",
+    "gratuity": "Get gratuity to 20% or justify it",
+    "tax": "Ask the vendor to remove sales tax",
+    "inflatable": "Ask Event Services about the inflatable",
+    "structures": "Ask Event Services about the tent or stage",
+    "contract": "Send vendor agreements to Procurement",
+    "performer": "Send performer details to Tax Compliance",
+    "printing": "Get your flyer design approved",
+    "police": "Ask LSI if police are needed",
+}
+SHORT_BY_VERDICT = {
+    ("apparel", "NOT_WITH_FUNDS"): "Pay for the shirts another way",
+    ("apparel", "ASK"): "Ask your advisor how to fund shirts",
+    ("apparel", "ACTION"): "Get the Apparel Purchase Form approved",
+    ("gift", "NOT_WITH_FUNDS"): "Drop gift cards or fund them another way",
+    ("gift", "ASK"): "Ask your advisor how to fund prizes",
+}
+
+
+def short_line(r: dict, eagle: bool) -> str:
+    if r["id"] == "food":
+        return "Order through Eagle Dining" if eagle else "Get Eagle Dining's written release"
+    return SHORT_BY_VERDICT.get((r["id"], r["verdict"])) or SHORT.get(r["id"], r["title"])
+
 
 def business_days_before(day: date, n: int) -> date:
     while n > 0:
@@ -537,6 +565,10 @@ def evaluate_plan(f: QuoteFacts, today: date, guidance: list[dict] | None = None
             task_type="question",
         )
 
+    eagle = any(k in vendor.lower() for k in ("eagle dining", "aramark"))
+    for r in out:
+        r["short"] = short_line(r, eagle)
+
     # Recorded answers: level 2 (verified office answer) can settle an ASK and
     # supply a lead time. Lower levels are shown as context, never as permission.
     by_topic: dict[str, list[dict]] = {}
@@ -561,6 +593,7 @@ def evaluate_plan(f: QuoteFacts, today: date, guidance: list[dict] | None = None
                     f"Do what {answer['office']} asked in their answer below, and keep it "
                     "with your records."
                 )
+                r["short"] = f"Follow {answer['office']}'s answer"
             if answer.get("lead_days") and r["lead_basis"] == "unknown":
                 r["lead_days"] = answer["lead_days"]
                 r["lead_basis"] = "office_answer"

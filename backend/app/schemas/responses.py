@@ -94,6 +94,7 @@ class EventResponse(EventSummaryResponse):
     audit: list[dict[str, Any]]
     playbook: dict[str, Any] | None
     guidance: list[dict[str, Any]]
+    package: dict[str, Any]
     packet_completeness: int
     scenario_date: str
 
