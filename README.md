@@ -1,0 +1,118 @@
+# RIPPLE
+
+**Know what it takes before you make it happen.**
+
+Student organizations can have the budget and still not be allowed to spend it the way they planned. RIPPLE takes an event plan (date, venue, size, who pays, what's happening, plus an optional vendor quote) and shows the policies, offices, approvals and deadlines involved. Every requirement cites a published USM source or a recorded, verified office answer. When a rule is unclear, RIPPLE turns it into a question for the right office and saves the answer, scoped and re-checked each July 1, so the next officer doesn't start over.
+
+RIPPLE doesn't replace Eagle Hub, SOARFIN or any office, and it never approves anything. Offices decide; RIPPLE records what they said. Next.js talks to a persistent FastAPI / SQLAlchemy / SQLite backend. The demo needs no API key or internet after installation.
+
+For a presentation, build the frontend beforehand and run `./scripts/pitch.sh`. See the [60-second demo](./docs/DEMO.md), [pitch](./docs/PITCH.md), [policy sources and evidence ladder](./docs/POLICIES.md), and [security review](./docs/SECURITY-REVIEW.md).
+
+## Start locally
+
+Requirements: Python 3.11+ and Node.js 20.9+ (Node.js 22 LTS recommended).
+
+From the `ripple` directory, open two terminals:
+
+```sh
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python -m app.seed
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Open **http://127.0.0.1:3000**. API reference: **http://127.0.0.1:8000/docs**.
+
+Alternatively, after installing dependencies, run `./scripts/dev.sh` from this directory. It starts both services on loopback and shuts down its child processes on Ctrl-C. Use the same browser host throughout (`127.0.0.1` is recommended) because session cookies are host-specific.
+
+The first development startup seeds the database automatically. `python -m app.seed` explicitly initializes it. The UI signs in as the synthetic RHA treasurer on first visit. The demo identity switcher issues a new backend session; it is not production sign-in.
+
+No environment file is required. For customization, copy [.env.example](./.env.example) to `.env`, and use `uvicorn app.main:app --env-file ../.env --reload --host 127.0.0.1 --port 8000` from the backend. `RIPPLE_ENV=production` disables demo identity, reset, sample-loading, and security-demo endpoints; a real identity integration is intentionally not supplied.
+
+## Project map
+
+```text
+ripple/
+├── frontend/
+│   ├── app/                 Next.js workspace, global design, app layout
+│   ├── components/          React Flow graph, task evidence controls, API types
+│   ├── tests/               Playwright desktop and mobile demo tests
+│   └── package.json
+├── backend/
+│   ├── app/
+│   │   ├── main.py          Typed API routes and authorization orchestration
+│   │   ├── db.py            SQLite engine, FK enforcement, session factory
+│   │   ├── auth/            Hashed-cookie sessions and organization/role checks
+│   │   ├── models/          Fourteen relational tables
+│   │   ├── schemas/         Pydantic request, response, and extraction models
+│   │   ├── services/
+│   │   │   ├── extraction/  PyMuPDF local parser and optional hosted adapter
+│   │   │   ├── policy/      Explicit Python rule functions and Decimal math
+│   │   │   ├── workflow/    Persistent tasks, dependency recalculation, audit
+│   │   │   ├── documents/   PDF worksheets, form filling, ZIP manifest
+│   │   │   └── security/    PDF validation, sensitive-field checks, retention
+│   │   ├── seed/            Synthetic users, event, playbook, PDFs, policies
+│   │   └── tests/           Backend success and failure tests
+│   ├── templates/official/  Optional reviewed official PDF templates
+│   ├── private/             Ignored database and generated private uploads
+│   └── requirements.txt
+├── sample_data/             Real, generated fictional PDFs
+├── scripts/dev.sh
+└── docs/                    Architecture, security, policy, demo, validation
+```
+
+## What works
+
+- **Event-first plan:** date, venue, size, who pays, activities, and whether the event is open to the community. A vendor quote is optional, and re-reading a quote never overwrites the officer's plan.
+- **Feasibility verdict:** for example, "12 days is shorter than LSI's 4-week minimum for a larger event," with the earliest workable date and a one-click move.
+- **Requirements engine:** 14 deterministic rules covering registration, food, apparel, gift cards, inflatables and structures, contracts, performers, printing and police staffing. Each cites its source and names the office. Deadlines count back from the event date (business days for contract review). Money is split into *not with university funds*, *needs approval first*, and *avoidable*.
+- **Evidence ladder:** published policy → verified office answer → organization outcome → officer recollection. Only a level-2 answer verified by a second person, within its venue scope and before its July 1 re-check, can settle a question or supply a lead time.
+- **Private by default:** knowledge stays inside the organization. An advisor can share a verified answer with other organizations, scope attached. Another organization's evidence files never cross over.
+- **Tasks with real dependencies:** for example, contract review waits on the inflatable answer. Office tasks complete only when the office's written approval is attached ("approval recorded"). Question tasks close only through a verified answer.
+- **Handover:** next year's plan resets approvals and excludes old receipts, carries saved answers, and flags any past their re-check date.
+- **Kept from the original build:** real PDF extraction with page provenance, exact Decimal money math, a poisoned-invoice defense, organization and role enforcement, HTTP 403 on restricted evidence, a draft packet ZIP with requirement worksheets and question drafts, an audit trail, and accessible dialogs.
+
+## Verify
+
+```sh
+cd backend
+source .venv/bin/activate
+pytest app/tests -q
+```
+
+```sh
+cd frontend
+npm run typecheck
+npm run lint
+npm run build
+npx playwright install chromium  # once, during setup
+npm run test:e2e
+```
+
+Playwright starts the servers if needed. The end-to-end suite resets the synthetic demo, so avoid running it during a presentation. Tests use a separate temporary SQLite database for backend checks. Browser tests use the development demo database.
+
+See [validation notes](./docs/VALIDATION.md) for the checks actually run, [the 60-second demo](./docs/DEMO.md), [architecture](./docs/ARCHITECTURE.md), [security model](./docs/SECURITY.md), and [policy/source and official form notes](./docs/POLICIES.md).
+
+## Optional hosted extraction
+
+Set `RIPPLE_OFFLINE=0` to permit this optional path. The pitch launcher forces local-only mode; no hosted request is made in that mode.
+
+Set `LLM_BASE_URL` (an OpenAI-compatible API base), `LLM_API_KEY`, and `LLM_MODEL` in the backend environment. Explicitly call `POST /api/events/{id}/extract?document_id={id}&provider=hosted`. The normal UI always uses local extraction. Sanitized text enters a JSON-only adapter, followed by Pydantic validation. The model receives no tools or database connection. Calls are counted per event, latency is measured, and missing provider token usage stays null / not reported. Failed attempts are counted and do not modify facts or approvals. This optional path needs a configured service and is tested with a stub, not a real account.
+
+## Limits and next steps
+
+- No SSO, Eagle Hub or SOARFIN integration, purchase transactions, email sending, or genuine financial records are included. Policy excerpts are pointers to public USM pages, not official determinations.
+- The deterministic parser targets labeled text-based quotes, including the fixtures. Unknown layouts may produce partial/unknown fields. Image-only/scanned PDFs require future OCR; extraction confidence is represented as an unconfirmed status rather than an invented probability.
+- Official form field names and coordinate maps must be reviewed for each template. Without a supported map, the original flat form is preserved with a draft watermark and an accompanying worksheet. Signatures, certifications, and approvals remain blank.
+- All 14 rules are reevaluated on every change because the rule set is small. The published sources were retrieved in November 2026 and must be re-checked; one (outdoor staked items) still needs its source link.
+- SQLite and schema creation suit a local prototype. Add Alembic migrations, atomic concurrency controls, production identity, hardened file storage, malware scanning, full audit controls, and institutional privacy/security review before deployment. Retention cleanup is an explicit command, not an automatically scheduled service.
+- The browser email editor is an ephemeral draft; event facts, tasks, evidence, templates, and replay state persist in SQLite. The packet regenerates current email drafts from the stored event.
+- No FERPA certification, end-to-end encryption, university approval, or confirmed savings is claimed.

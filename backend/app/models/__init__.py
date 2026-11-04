@@ -1,0 +1,171 @@
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    String,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    name: Mapped[str]
+
+
+class Organization(Base):
+    __tablename__ = "organizations"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    name: Mapped[str]
+
+
+class Membership(Base):
+    __tablename__ = "memberships"
+    __table_args__ = (UniqueConstraint("user_id", "org_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    role: Mapped[str]
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Session(Base):
+    __tablename__ = "sessions"
+    token_hash: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    expires: Mapped[datetime] = mapped_column(DateTime)
+
+
+class PolicySource(Base):
+    __tablename__ = "policy_sources"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    name: Mapped[str]
+    version: Mapped[str]
+    source_url: Mapped[str | None]
+    passage: Mapped[str]
+    review_status: Mapped[str] = mapped_column(default="UNVERIFIED_DEMO")
+
+
+class PolicyRule(Base):
+    __tablename__ = "policy_rules"
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    source_id: Mapped[str] = mapped_column(ForeignKey("policy_sources.id"))
+    definition: Mapped[dict] = mapped_column(JSON)
+
+
+class EventTemplate(Base):
+    __tablename__ = "event_templates"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    name: Mapped[str]
+    knowledge: Mapped[dict] = mapped_column(JSON)
+
+
+class EventInstance(Base):
+    __tablename__ = "event_instances"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    template_id: Mapped[int | None] = mapped_column(ForeignKey("event_templates.id"))
+    previous_id: Mapped[int | None] = mapped_column(ForeignKey("event_instances.id"))
+    name: Mapped[str]
+    year: Mapped[int] = mapped_column(default=2026)
+    llm_calls: Mapped[int] = mapped_column(default=0)
+    confirmed: Mapped[bool] = mapped_column(default=False)
+    revision: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class EventFacts(Base):
+    __tablename__ = "event_facts"
+    event_id: Mapped[int] = mapped_column(ForeignKey("event_instances.id"), primary_key=True)
+    data: Mapped[dict] = mapped_column(JSON)
+    provenance: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class Document(Base):
+    __tablename__ = "documents"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("event_instances.id"), index=True)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    filename: Mapped[str]
+    path: Mapped[str]
+    category: Mapped[str] = mapped_column(default="quote")
+    zone: Mapped[int] = mapped_column(default=2)
+    suspicious: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class WorkflowTask(Base):
+    __tablename__ = "workflow_tasks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_id: Mapped[int] = mapped_column(ForeignKey("event_instances.id"), index=True)
+    key: Mapped[str]
+    title: Mapped[str]
+    task_type: Mapped[str]
+    owner_role: Mapped[str]
+    assigned_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    dependencies: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(default="DRAFT")
+    required_evidence: Mapped[str]
+    security_zone: Mapped[int] = mapped_column(default=2)
+    due_date: Mapped[str]
+    office: Mapped[str | None] = mapped_column(default=None)
+    lead_basis: Mapped[str | None] = mapped_column(default=None)
+    active: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime] = mapped_column(default=now)
+    updated_at: Mapped[datetime] = mapped_column(default=now, onupdate=now)
+
+
+class TaskEvidence(Base):
+    __tablename__ = "task_evidence"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("workflow_tasks.id"), index=True)
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.id"))
+    verified_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+
+
+class Guidance(Base):
+    """Recorded knowledge on the evidence ladder (levels 2-4; level 1 is a PolicySource).
+
+    Private to the organization by default. An advisor verifies an office answer;
+    only verified answers can be shared with other organizations, with their scope."""
+
+    __tablename__ = "guidance"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    event_id: Mapped[int | None] = mapped_column(ForeignKey("event_instances.id"))
+    topic: Mapped[str] = mapped_column(index=True)
+    question: Mapped[str]
+    answer: Mapped[str]
+    level: Mapped[int]
+    office: Mapped[str | None]
+    lead_days: Mapped[int | None]
+    scope: Mapped[dict] = mapped_column(JSON, default=dict)
+    evidence_document_id: Mapped[int | None] = mapped_column(ForeignKey("documents.id"))
+    recorded_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    verified_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    visibility: Mapped[str] = mapped_column(default="org")
+    valid_until: Mapped[str | None]
+    fictional: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    event_id: Mapped[int | None] = mapped_column(ForeignKey("event_instances.id"))
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    action: Mapped[str]
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(default=now)
