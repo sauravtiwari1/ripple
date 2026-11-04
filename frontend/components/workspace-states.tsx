@@ -1,14 +1,10 @@
 import {
   AlertTriangle,
-  ArrowRight,
   Check,
-  FileText,
   FlaskConical,
-  Focus,
   Loader2,
   Play,
   RotateCcw,
-  ShieldCheck,
   Waves,
   WifiOff,
 } from "lucide-react";
@@ -40,121 +36,54 @@ export function WorkspaceSkeleton() {
     </div>
   );
 }
-const beats = [
-  {
-    title: "Plan",
-    time: "0–12s",
-    text: "Describe the event. See what it takes.",
-  },
-  { title: "Reality", time: "12–25s", text: "Time is the first rule." },
-  {
-    title: "Ask once",
-    time: "25–38s",
-    text: "An unclear rule becomes a question.",
-  },
-  {
-    title: "Verify",
-    time: "38–49s",
-    text: "A second person confirms the answer.",
-  },
-  {
-    title: "Hand over",
-    time: "49–60s",
-    text: "Knowledge stays. Approvals reset.",
-  },
+const beats = ["Describe", "Fix the date", "Ask once", "Verify", "Hand over"];
+const labels = [
+  "Describe the event",
+  "Move to the first workable date",
+  "Record the office's answer",
+  "Advisor verifies",
+  "Hand over to next year",
 ];
 export function DemoGuide({
   stage,
   busy,
-  focus,
-  onFocus,
-  onStage,
   onAction,
   onReset,
 }: {
   stage: number;
   busy: boolean;
-  focus: boolean;
-  onFocus: () => void;
-  onStage: (step: number) => void;
   onAction: () => void;
   onReset: () => void;
 }) {
-  const labels = [
-    "Load the vendor quote",
-    "Move to the earliest workable date",
-    "Record Event Services' answer",
-    "Advisor verifies the answer",
-    "Replay as next year's officer",
-  ];
   return (
-    <section className="demo-guide" aria-label="60-second demo guide">
-      <div className="guide-intro">
-        <span>
-          <Play size={12} fill="currentColor" />
-          LIVE WALKTHROUGH
-        </span>
-        <strong>Know what it takes.</strong>
-        <small>60 seconds · cited USM sources · no AI key</small>
-      </div>
-      <div className="guide-steps">
+    <section className="demo-guide" aria-label="Demo">
+      <ol className="guide-steps">
         {beats.map((beat, index) => (
-          <button
-            key={beat.title}
-            disabled={busy}
-            aria-current={stage === index ? "step" : undefined}
-            onClick={() => onStage(index)}
-            title={`${beat.time}: ${beat.text}`}
+          <li
+            key={beat}
+            className={index < stage ? "done" : index === stage ? "now" : ""}
+            aria-current={index === stage ? "step" : undefined}
           >
-            <span>
-              {index < stage ? (
-                <Check size={12} />
-              ) : (
-                String(index + 1).padStart(2, "0")
-              )}
-            </span>
-            <b>{beat.title}</b>
-            <small>{beat.time}</small>
-          </button>
+            <span>{index < stage ? <Check size={11} /> : index + 1}</span>
+            {beat}
+          </li>
         ))}
-      </div>
+      </ol>
       <div className="guide-action">
-        <button className="button primary" disabled={busy} onClick={onAction}>
-          {busy ? (
-            <Loader2 size={14} className="spin" />
-          ) : (
-            <ArrowRight size={14} />
-          )}{" "}
-          {labels[stage]}
+        {stage < labels.length && (
+          <button className="button primary" disabled={busy} onClick={onAction}>
+            {busy ? (
+              <Loader2 size={14} className="spin" />
+            ) : (
+              <Play size={13} fill="currentColor" />
+            )}
+            {labels[stage]}
+          </button>
+        )}
+        <button className="guide-reset" disabled={busy} onClick={onReset}>
+          <RotateCcw size={12} />
+          Restart
         </button>
-        <small className="guide-identity-note">
-          {stage === 2
-            ? "Fictional office reply, clearly labeled"
-            : stage === 3
-              ? "Uses Jordan’s advisor session"
-              : stage === 4
-                ? "Uses Alex’s incoming-officer session"
-                : "Deterministic · every rule cited"}
-        </small>
-        <div className="guide-utilities">
-          <button
-            className="guide-reset"
-            aria-pressed={focus}
-            onClick={onFocus}
-          >
-            <Focus size={11} />
-            {focus ? "Exit focus" : "Focus view"}
-          </button>
-          <button
-            className="guide-reset"
-            disabled={busy}
-            onClick={onReset}
-            title="Switch to the seeded Maya identity and restore synthetic demo data"
-          >
-            <RotateCcw size={11} />
-            Restart demo
-          </button>
-        </div>
       </div>
     </section>
   );
@@ -178,11 +107,9 @@ export function ConnectionBanner({ onRetry }: { onRetry: () => void }) {
 }
 export function HandoverStrip({
   lessons,
-  onMemory,
   onCompare,
 }: {
   lessons: string[];
-  onMemory: () => void;
   onCompare: () => void;
 }) {
   return (
@@ -191,24 +118,12 @@ export function HandoverStrip({
         <Check size={18} />
       </div>
       <div>
-        <span className="eyebrow">THE KNOWLEDGE DIDN’T GRADUATE</span>
         <strong>New officer. Same knowledge. Fresh approvals.</strong>
-        <p>
-          {lessons[0] ??
-            "Confirm current facts before preparing a new request."}
-        </p>
+        {lessons[0] && <p>{lessons[0]}</p>}
       </div>
-      <span>
-        <ShieldCheck size={14} />
-        Old evidence protected
-      </span>
       <button className="button small" onClick={onCompare}>
         <FlaskConical size={14} />
         Compare with last year
-      </button>
-      <button className="text-button" onClick={onMemory}>
-        <FileText size={14} />
-        View knowledge
       </button>
     </section>
   );

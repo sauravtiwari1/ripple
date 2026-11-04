@@ -593,7 +593,9 @@ def evaluate_plan(f: QuoteFacts, today: date, guidance: list[dict] | None = None
                     f"Do what {answer['office']} asked in their answer below, and keep it "
                     "with your records."
                 )
-                r["short"] = f"Follow {answer['office']}'s answer"
+                owner = answer["office"]
+                suffix = "'" if owner.endswith("s") else "'s"
+                r["short"] = f"Follow {owner}{suffix} answer"
             if answer.get("lead_days") and r["lead_basis"] == "unknown":
                 r["lead_days"] = answer["lead_days"]
                 r["lead_basis"] = "office_answer"

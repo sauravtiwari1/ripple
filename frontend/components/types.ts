@@ -222,6 +222,7 @@ export type EventView = EventSummary & {
   } | null;
   audit: { id: number; action: string; user_id: string; created_at: string }[];
   guidance: Guidance[];
+  package: Package;
 };
 export type Me = {
   id: string;
@@ -269,3 +270,38 @@ export const post = <T>(path: string, body?: unknown) =>
     method: "POST",
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+export type PackageItem = {
+  id: string;
+  text: string;
+  due?: string | null;
+  late?: boolean;
+  office?: string;
+  amount?: string | null;
+  alternative?: string | null;
+  recheck?: boolean;
+};
+export type Package = {
+  status: Feasibility["status"];
+  title: string;
+  headline: string;
+  earliest_date: string | null;
+  event_date: string | null;
+  days_until: number | null;
+  money: Feasibility["money"];
+  do_next: PackageItem[];
+  not_allowed: PackageItem[];
+  ask_first: PackageItem[];
+  missing: { field: string; question: string }[];
+  wording: "rules" | "assistant";
+};
+export type AssistantReply = {
+  view: EventView;
+  package: Package;
+  understood: Record<string, unknown>;
+  assistant: {
+    source: "rules" | "assistant";
+    model: string | null;
+    llm_calls: number;
+    note: string | null;
+  };
+};

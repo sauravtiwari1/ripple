@@ -22,7 +22,6 @@ import {
   CircleHelp,
   CreditCard,
   FileCheck2,
-  Focus,
   Gift,
   GitBranch,
   Mic,
@@ -359,26 +358,23 @@ export default function WorkflowGraph({
   onTask: (task: Task) => void;
 }) {
   const [mode, setMode] = useState("people");
-  const reqs = event.analysis.requirements.filter((r) => r.verdict !== "INFO");
   return (
     <section className="panel graph-panel" aria-labelledby="graph-title">
       <div className="panel-heading">
         <div>
-          <span className="eyebrow">WHO AND WHAT IT TAKES</span>
           <h2 id="graph-title">
-            One event, every office{" "}
+            Who&apos;s involved{" "}
             <span className="count">
               {event.analysis.feasibility.offices.length}
             </span>
           </h2>
         </div>
-        <span className="live-dot">Live</span>
       </div>
       <div className="graph-toolbar">
         <div className="segmented" aria-label="Graph view">
           {[
-            { id: "people", title: "Who's involved" },
-            { id: "requirements", title: "What it takes" },
+            { id: "people", title: "Offices" },
+            { id: "requirements", title: "Requirements" },
             { id: "workflow", title: "Tasks" },
           ].map((item) => (
             <button
@@ -391,10 +387,6 @@ export default function WorkflowGraph({
             </button>
           ))}
         </div>
-        <span>
-          <Focus size={13} />
-          Drag · zoom · explore
-        </span>
       </div>
       <div className="graph-canvas">
         <ReactFlowProvider>
@@ -409,7 +401,7 @@ export default function WorkflowGraph({
       <div className="graph-legend">
         <span>
           <i className="dot fail" />
-          Not with these funds
+          Not allowed
         </span>
         <span>
           <i className="dot unknown" />
@@ -423,15 +415,6 @@ export default function WorkflowGraph({
           <i className="dot pass" />
           Answered
         </span>
-      </div>
-      <div className="graph-disclaimer">
-        <ShieldCheck size={17} />
-        <p>
-          {reqs.length} requirements, each with a cited source or a recorded
-          answer.
-          <br />
-          <span>Click any card to see the source and the next step.</span>
-        </p>
       </div>
     </section>
   );

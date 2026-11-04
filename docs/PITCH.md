@@ -7,7 +7,7 @@ Install dependencies and run the production build while internet is available. N
 ```sh
 cd ripple/frontend
 npm ci
-npm run build
+npm run build   # Vite, ~2 seconds
 ```
 
 With ports 3000 and 8000 free, run from the project directory:
@@ -28,15 +28,15 @@ Open http://127.0.0.1:3000 in a 1440px laptop window. Click **Restart demo**. Th
 
 ## 40–100 seconds: the 60-second live demo
 
-The five walkthrough buttons call the real authenticated backend. See [DEMO.md](./DEMO.md) for what appears on screen.
+The five demo buttons call the real backend. See [DEMO.md](./DEMO.md) for what appears on screen.
 
 | Time | Button | Line |
 |---|---|---|
-| 0–12s | **Load the vendor quote** | "Budget, vendor, idea, and RIPPLE says: not feasible as planned. LSI needs four weeks for a larger event." |
-| 12–25s | **Move to the earliest workable date** | "Six offices, each card with its USM source. $390 of this plan can't be paid with university funds." |
-| 25–38s | **Record Event Services' answer** | "There's no published rule for our bounce house, just a note that a past board was told no. So we ask once." |
-| 38–49s | **Advisor verifies the answer** | "A second person verifies it. Now it's a scoped answer with a real deadline, re-checked every July 1." |
-| 49–60s | **Replay as next year's officer** | "Alex inherits the knowledge, not the approvals. And RIPPLE flags that last year's answer needs a re-check." |
+| 0–12s | **Describe the event** | "Maya just says what she wants. RIPPLE: not possible on this date. LSI needs four weeks for a larger event." |
+| 12–25s | **Move to the first workable date** | "Now it's doable. Here's what to do next, by when, and $390 she can't spend with university money." |
+| 25–38s | **Record the office's answer** | "No published rule for the bounce house, just a note that a past board was told no. So she asks once." |
+| 38–49s | **Advisor verifies** | "Her advisor verifies the answer. It becomes a dated step, re-checked every July 1." |
+| 49–60s | **Hand over to next year** | "Alex inherits the knowledge, not the approvals, and RIPPLE flags last year's answer for a re-check." |
 
 ## 100–130 seconds: why it is credible
 

@@ -3982,3 +3982,245 @@ td.office-cell {
     display: none;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Assistant-first layout                                              */
+/* ------------------------------------------------------------------ */
+.application,
+.pitch-mode .application {
+  width: 100%;
+  margin-left: 0;
+}
+.event-switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+.event-switch .text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.demo-guide {
+  padding: 10px 14px;
+  gap: 14px;
+}
+ol.guide-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+ol.guide-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #5f6a58;
+}
+ol.guide-steps li > span {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #e2e9cf;
+  font-size: 10px;
+  font-weight: 700;
+}
+ol.guide-steps li.now {
+  color: var(--ink);
+  font-weight: 700;
+}
+ol.guide-steps li.now > span {
+  background: var(--lime);
+}
+ol.guide-steps li.done > span {
+  background: #cfe3b5;
+  color: #3c6f22;
+}
+.guide-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  flex-direction: row;
+}
+.assistant {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.ask {
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 18px 20px;
+  box-shadow: var(--shadow);
+  display: grid;
+  gap: 10px;
+}
+.ask label {
+  font-size: 20px;
+  font-weight: 720;
+  letter-spacing: -0.4px;
+}
+.ask textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 84px;
+  border: 1px solid #d6e1c6;
+  border-radius: 10px;
+  padding: 12px 14px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  background: #fbfcf8;
+}
+.ask textarea:focus {
+  outline: 2px solid #8aa86a;
+  outline-offset: 1px;
+  background: white;
+}
+.ask-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.mic.on {
+  background: #fff0e1;
+  border-color: #f0c9a3;
+  color: #8c4b21;
+}
+.package {
+  background: white;
+  border: 1px solid var(--border);
+  border-top: 5px solid #8ac06a;
+  border-radius: 14px;
+  padding: 18px 20px;
+  box-shadow: var(--shadow);
+}
+.package.not_feasible_as_planned,
+.package.at_risk {
+  border-top-color: #e2955b;
+}
+.package.open_questions,
+.package.incomplete {
+  border-top-color: #e3c24b;
+}
+.pack-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.pack-head strong {
+  display: block;
+  font-size: 22px;
+  letter-spacing: -0.5px;
+}
+.pack-head p {
+  margin-top: 3px;
+  font-size: 14px;
+  color: #3d4537;
+}
+.pack-missing {
+  margin-top: 10px;
+  font-size: 13px;
+  color: #7a5d0c;
+}
+.pack-money {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 4px;
+}
+.pack-money:empty {
+  display: none;
+}
+.pack-money span {
+  font-size: 12px;
+  font-weight: 650;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #f1f3ee;
+  color: #4f5a47;
+  font-variant-numeric: tabular-nums;
+}
+.pack-money span.fail {
+  background: #fff0e1;
+  color: #8c4b21;
+}
+.pack-money span.action {
+  background: #fff6d5;
+  color: #6c5410;
+}
+.pack-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+.pack-col h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.pack-col.action h3 {
+  color: #6c5410;
+}
+.pack-col.fail h3 {
+  color: #8c4b21;
+}
+.pack-col.unknown h3 {
+  color: #264f80;
+}
+.pack-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 7px;
+  background: #fff;
+  cursor: pointer;
+}
+.pack-item:hover {
+  border-color: #c9d6b4;
+  background: #fbfcf8;
+}
+.pack-item:focus-visible {
+  outline: 2px solid #8aa86a;
+  outline-offset: 2px;
+}
+.pack-item b {
+  display: block;
+  font-size: 13px;
+}
+.pack-item small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: #5f6a58;
+}
+.pack-item small:empty {
+  display: none;
+}
+.memory-main h2 {
+  margin-bottom: 12px;
+}
+@media (max-width: 760px) {
+  .pack-head {
+    flex-direction: column;
+  }
+  .guide-action {
+    margin-left: 0;
+  }
+}

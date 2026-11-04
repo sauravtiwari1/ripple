@@ -1,24 +1,25 @@
 # A 60-second RIPPLE demonstration
 
-Before presenting: start both services, use a 1440px laptop window, and click **Restart demo**. You are Maya, the RHA treasurer. All people, quotes, receipts and office replies in the demo are synthetic. The policy excerpts come from public USM pages; see [POLICIES.md](./POLICIES.md).
+Before presenting: start both services, use a 1440px laptop window, and click **Restart**. You are Maya, the RHA treasurer. All people, quotes, receipts and office replies in the demo are synthetic. The policy excerpts come from public USM pages; see [POLICIES.md](./POLICIES.md).
 
-The walkthrough bar runs the five beats in place against the real backend. Focus view opens after the first beat so everything fits on one screen.
+The demo bar runs five steps against the real backend. The app opens on the **Assistant** tab: one question, a mic, and the answer.
 
-| Time | Walkthrough button | What happens on screen | What to say |
+| Time | Demo button | What happens on screen | What to say |
 |---|---|---|---|
-| 0–12s | **Load the vendor quote** | Fall Fest Carnival: 120 students, an outdoor lawn, food, giveaway shirts, gift cards and a bounce house. The verdict reads **Not feasible as planned**: 12 days is shorter than LSI's 4-week minimum for a larger event. | "Maya has the budget, the vendor and the idea. RIPPLE shows what the event actually takes, before she commits." |
-| 12–25s | **Move to the earliest workable date** | The date moves to Dec 1. The verdict, deadlines and tasks recalculate. $390 is still flagged as not payable with university funds (shirts and gift cards), and $317.20 needs approval first. | "Every card cites a USM source. Six offices, each with a deadline counted back from the event." |
-| 25–38s | **Record Event Services' answer** | The inflatable had no published USM rule, only a level-4 officer note ("a previous board was told no"). A clearly labeled **fictional** office reply is recorded as a level-2 answer, still awaiting verification. | "When a rule is unclear, RIPPLE turns it into a question for the right office and saves the answer." |
-| 38–49s | **Advisor verifies the answer** | The demo switches to Jordan, the advisor, who verifies it. The inflatable card becomes **Office answered**. Its 14-day notice now sets a real deadline, and contract review (which waits on it) can start. | "A second person confirms it before it counts. The answer covers this venue and date, and it gets re-checked every July 1." |
-| 49–60s | **Replay as next year's officer** | Alex, the incoming treasurer, gets next year's plan. Approvals and receipts reset. The saved answer is carried forward, but flagged for re-check because it expired on July 1. | "The knowledge didn't graduate. And it doesn't pretend last year's answer still applies." |
+| 0–12s | **Describe the event** | The carnival description fills the box ("…on the lawn Nov 15, about 120 students… food from Pine & Plate, free t-shirts, gift card prizes and a bounce house… SGA funds") and is checked. Answer: **Not possible on this date**: 12 days is shorter than LSI's 4-week minimum. | "Maya says what she's planning, in her own words or out loud. RIPPLE answers in seconds." |
+| 12–25s | **Move to the first workable date** | The date moves to Dec 1. The package updates: *Do next* with dates, *Not with university money* ($390: shirts and gift cards), *Ask first* (the inflatable, police). | "Every line opens its USM source. Six offices, each with a deadline counted back from the event." |
+| 25–38s | **Record the office's answer** | A clearly labeled **fictional** Event Services reply is saved for the inflatable, waiting for the advisor. | "When a rule isn't written down, RIPPLE turns it into one question for the right office and keeps the answer." |
+| 38–49s | **Advisor verifies** | Jordan, the advisor, verifies it. The inflatable moves to *Do next*: "Follow Event Services' answer · By Nov 17." | "A second person confirms it. It covers this venue and date, and it's re-checked every July 1." |
+| 49–60s | **Hand over to next year** | Alex, next year's treasurer, gets the plan: approvals reset, receipts locked, and the inflatable flagged "Re-check last year's answer." | "The knowledge didn't graduate, and it doesn't pretend last year's answer still applies." |
 
-**Restart demo** restores the seed from any perspective without reloading the page.
+**Restart** returns the demo to the start from any person.
 
 ## If someone asks
 
-- **"Is the AI making these decisions?"** No. Verdicts and money math are deterministic Python, and the header shows 0 LLM calls. Every requirement cites a published source or a recorded, verified answer.
-- **"Can a vendor's PDF approve itself?"** Click the flask beside *Load sample quote*. The poisoned invoice ("pre-approved by USM Procurement") is flagged and changes nothing.
-- **"Who sees an org's answers?"** Only that organization, unless the advisor shares a verified answer. Switch to Sam (IEEE) and click the shield: the RHA receipt returns HTTP 403.
+- **"Is the AI making these decisions?"** No. The optional AI (OpenRouter) only reads the description and rewords the answer; it can't add a rule, date, or amount (anything new is rejected). Verdicts and money come from the rules engine, and every line cites a USM source or a verified answer. Without a key, a built-in parser does the reading.
+- **"Does voice work?"** Click **Speak** (Chrome or Edge) and describe the event out loud.
+- **"Can a vendor's PDF approve itself?"** On the Details tab, drop `sample_data/poisoned_quote.pdf` into the quote box. Its "pre-approved by USM Procurement" text is flagged and changes nothing.
+- **"Who sees an org's answers?"** Only that organization, unless the advisor shares a verified answer. As Alex, open Knowledge and click last year's receipt: it's locked (HTTP 403). Sam (IEEE) can't see RHA's event at all.
 - **"Can RIPPLE approve a purchase?"** No. An office task completes only when the office's written approval is attached, and it's labeled *approval recorded*.
 
 No email is sent, no purchase is made, and no university system is contacted.

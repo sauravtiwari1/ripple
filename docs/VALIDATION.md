@@ -1,14 +1,14 @@
 # Verification performed
 
-The redesigned application was checked locally on macOS with Python 3.13 and Next.js 15.5.28. Backend package versions are pinned; frontend resolved versions are in `package-lock.json`.
+The redesigned application was checked locally on macOS with Python 3.13, Node 25, and Vite 8. Backend package versions are pinned; frontend resolved versions are in `package-lock.json`.
 
 | Check | Observed result |
 |---|---|
 | `python -m ruff check app` | Passed |
-| `pytest app/tests -q` | **67 passed** |
+| `pytest app/tests -q` | **77 passed** |
 | `npm run typecheck` | Passed in strict mode |
 | `npm run lint` | Passed |
-| `npm run build` | Optimized production build passed |
+| `npm run build` | Type check + Vite production build passed (~1.5 s) |
 | `npm run test:e2e` against `scripts/pitch.sh` | **7 passed** |
 | Axe checks within the browser suite | No violations in the audited WCAG 2 A/AA and 2.1 AA tagged checks |
 | `npm audit --omit=dev --audit-level=moderate` | Zero reported runtime advisories at verification time |

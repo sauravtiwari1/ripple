@@ -1,10 +1,12 @@
 # Architecture
 
-The browser talks to Next.js on port 3000. A same-origin rewrite proxies `/api/*` to FastAPI on port 8000; opaque session cookies stay HttpOnly. FastAPI checks the session and live membership on each protected request. SQLite enforces foreign keys.
+The browser talks to the Vite app on port 3000. Vite's dev and preview servers proxy `/api/*` to FastAPI on port 8000, so requests stay same-origin; opaque session cookies stay HttpOnly. FastAPI checks the session and live membership on each protected request. SQLite enforces foreign keys.
 
 ```mermaid
 flowchart LR
-  UI[Next.js + TanStack Query] --> API[FastAPI / typed Pydantic contracts]
+  UI[Vite + React + TanStack Query] --> API[FastAPI / typed Pydantic contracts]
+  UI -->|description or voice| Assistant[Assistant: built-in parser or OpenRouter via instructor]
+  Assistant -->|plan facts only| Facts
   API --> Auth[Session + organization + role enforcement]
   Auth --> DB[(SQLAlchemy / SQLite)]
   API --> Extract[PyMuPDF / sensitive-field screening]

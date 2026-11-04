@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import TaskDetail from "@/components/task-detail";
+import Assistant from "@/components/assistant";
 import Dialog from "@/components/dialog";
 import {
   WorkspaceSkeleton,
@@ -23,17 +24,13 @@ import {
 } from "@tanstack/react-query";
 import {
   ArrowDownToLine,
-  ArrowLeft,
   ArrowRight,
   ArrowUpRight,
   BadgeCheck,
   Ban,
-  Bell,
   BookOpen,
-  CalendarClock,
   CalendarDays,
   Check,
-  CheckCheck,
   ChevronDown,
   ChevronRight,
   CircleAlert,
@@ -41,8 +38,6 @@ import {
   Clock3,
   FileCheck2,
   FileText,
-  FlaskConical,
-  FolderLock,
   History,
   Info,
   Layers3,
@@ -51,13 +46,12 @@ import {
   Mail,
   NotebookPen,
   Plus,
-  RotateCcw,
   Send,
   Share2,
   ShieldCheck,
+  Sparkles,
   UploadCloud,
   Users,
-  Waves,
   X,
 } from "lucide-react";
 import {
@@ -71,11 +65,12 @@ import {
   type Doc,
   type Task,
   type Requirement,
+  type Package,
+  type AssistantReply,
   type Guidance,
   type Activity,
   verdictLabel,
   verdictTone,
-  levelLabel,
 } from "@/components/types";
 const LazyGraph = lazy(() => import("@/components/workflow-graph"));
 const Graph = (props: React.ComponentProps<typeof LazyGraph>) => (
@@ -117,13 +112,6 @@ const verdictRank = {
   ANSWERED: 3,
   INFO: 4,
 };
-const statusLabel = {
-  NOT_FEASIBLE_AS_PLANNED: "Not feasible as planned",
-  AT_RISK: "At risk",
-  OPEN_QUESTIONS: "On schedule, with open questions",
-  ON_TRACK: "On schedule",
-  INCOMPLETE: "Tell us more",
-};
 const prettyDate = (d: string | null | undefined, year = false) =>
   d
     ? new Date(d + "T12:00:00").toLocaleDateString("en-US", {
@@ -155,6 +143,9 @@ const demoAnswer = {
   scope: { venue: "outdoor_space" },
   fictional: true,
 };
+// Read aloud in the walkthrough; the date is 12 days out on purpose.
+const demoDescription =
+  "Fall Fest Carnival on the lawn Nov 15, about 120 students and families. Food from Pine & Plate, free t-shirts, gift card prizes and a bounce house. It's a larger event paid with SGA funds.";
 const currency = (v: string | null | undefined) =>
   v == null
     ? "Unknown"
@@ -189,9 +180,15 @@ export default function Home() {
 function Workspace() {
   const qc = useQueryClient();
   const [eventId, setEventId] = useState<number | null>(null);
-  const [tab, setTab] = useState("workspace");
+  const [tab, setTab] = useState<
+    "assistant" | "details" | "playbook" | "audit"
+  >("assistant");
   const [demoStage, setDemoStage] = useState(0);
-  const [pitchMode, setPitchMode] = useState(false);
+  const [askText, setAskText] = useState("");
+  const [assistantResult, setAssistantResult] = useState<{
+    revision: number;
+    package: Package;
+  } | null>(null);
   const [connected, setConnected] = useState(true);
   const [identityPending, setIdentityPending] = useState(false);
   const [modal, setModal] = useState<
@@ -199,7 +196,6 @@ function Workspace() {
     | "answer"
     | "preview"
     | "email"
-    | "security"
     | "comparison"
     | "task"
     | null
@@ -212,12 +208,6 @@ function Workspace() {
     null,
   );
   const [busy, setBusy] = useState(false);
-  const [networkMs, setNetworkMs] = useState<number | null>(null);
-  const [security, setSecurity] = useState<{
-    actual_authorization_result: number;
-    detail: string;
-    identity: string;
-  } | null>(null);
   const [comparison, setComparison] = useState<{
     label: string;
     changes: {
@@ -307,7 +297,7 @@ function Workspace() {
     if (e) {
       setDraft(e.facts);
       localStorage.setItem("ripple-event", String(e.id));
-      if (e.year >= 2027) setDemoStage(4);
+      if (e.year >= 2027) setDemoStage(5);
     }
   }, [e]);
   useEffect(() => {
@@ -322,10 +312,8 @@ function Workspace() {
     message?: string,
   ): Promise<T | undefined> => {
     setBusy(true);
-    const start = performance.now();
     try {
       const result = await action();
-      setNetworkMs(performance.now() - start);
       if (message) notify(message);
       return result;
     } catch (err) {
@@ -363,9 +351,7 @@ function Workspace() {
         updateCache(updated);
         return updated;
       },
-      confirmed
-        ? "Facts confirmed. Workflow prerequisites updated."
-        : undefined,
+      confirmed ? "Plan confirmed." : undefined,
     );
   };
   const change = (field: keyof Facts, value: unknown, save = true) => {
@@ -382,20 +368,39 @@ function Workspace() {
     setSelectedTaskId(task.id);
     setModal("task");
   }, []);
-  const loadQuote = async (poisoned = false) => {
-    if (!e) return;
-    return await perform(
-      async () => {
-        const updated = await post<EventView>(
-          `/events/${e.id}/demo-quote?poisoned=${poisoned}`,
-        );
-        updateCache(updated);
-        return updated;
-      },
-      poisoned
-        ? "Untrusted instructions ignored. Quote facts evaluated normally."
-        : "Fictional quote loaded. Review and confirm the extracted facts.",
-    );
+  const askAssistant = async (text: string, target = e) => {
+    if (!target) return;
+    const reply = await perform(async () => {
+      const result = await post<AssistantReply>(
+        `/events/${target.id}/assistant`,
+        { text },
+      );
+      updateCache(result.view);
+      setAssistantResult({
+        revision: result.view.revision,
+        package: result.package,
+      });
+      if (result.assistant.note) notify(result.assistant.note);
+      return result;
+    });
+    return reply;
+  };
+  const newEvent = async () => {
+    if (!org) return;
+    const created = await perform(async () => {
+      const view = await post<EventView>("/events", {
+        name: "New event",
+        org_id: org,
+      });
+      qc.setQueryData(["event", view.id, me.data?.id], view);
+      await qc.invalidateQueries({ queryKey: ["events"] });
+      return view;
+    });
+    if (created) {
+      setEventId(created.id);
+      setAskText("");
+      setTab("assistant");
+    }
   };
   const commitWorkspace = (
     user: Me,
@@ -434,7 +439,7 @@ function Workspace() {
         setEventId(null);
         throw error;
       }
-    }, "Demo identity changed. Permissions come from the authenticated server session.");
+    }, "Switched person.");
   const resetDemo = async () =>
     perform(async () => {
       setIdentityPending(true);
@@ -444,17 +449,17 @@ function Workspace() {
       const next = await authenticatedWorkspace("rha-treasurer");
       localStorage.removeItem("ripple-event");
       commitWorkspace(next.user, next.collection, next.view);
-      setTab("workspace");
+      setTab("assistant");
       setDemoStage(0);
-      setPitchMode(false);
-    }, "Golden demo restored. Signed in as Maya, the synthetic RHA treasurer.");
+      setAskText("");
+      setAssistantResult(null);
+    }, "Demo restarted.");
   const runDemoBeat = async () => {
     if (!e) return;
     if (demoStage === 0) {
-      if (await loadQuote(false)) {
-        setDemoStage(1);
-        setPitchMode(true);
-      }
+      setTab("assistant");
+      setAskText(demoDescription);
+      if (await askAssistant(demoDescription)) setDemoStage(1);
     } else if (demoStage === 1) {
       const earliest = e.analysis.feasibility.earliest_feasible_date;
       if (!earliest || (await simulate({ ...e.facts, event_date: earliest })))
@@ -467,7 +472,7 @@ function Workspace() {
         });
         updateCache(updated);
         return updated;
-      }, "Event Services' answer recorded. It needs your advisor's verification before it counts.");
+      }, "Answer saved. Waiting for advisor.");
       if (saved) setDemoStage(3);
     } else if (demoStage === 3) {
       await perform(async () => {
@@ -479,7 +484,7 @@ function Workspace() {
         const view = await api<EventView>(`/events/${next.view.id}`);
         commitWorkspace(next.user, next.collection, view);
         setDemoStage(4);
-      }, "Verified by the advisor. The inflatable question is answered, and contract review can start.");
+      }, "Verified by advisor.");
     } else {
       await perform(async () => {
         const next = await authenticatedWorkspace("rha-incoming");
@@ -490,8 +495,9 @@ function Workspace() {
             : await post<EventView>(`/events/${priorId}/replay`);
         const collection = await api<EventSummary[]>("/events");
         commitWorkspace(next.user, collection, view);
-        setTab("workspace");
-      }, "Next year's plan created. Approvals start fresh; saved answers came with it.");
+        setTab("assistant");
+        setDemoStage(5);
+      }, "Next year's plan created.");
     }
   };
   const saveAnswer = async () => {
@@ -514,18 +520,14 @@ function Workspace() {
         updateCache(updated);
         return updated;
       },
-      answerForm.level === 2
-        ? "Answer saved. Your advisor verifies it before it counts."
-        : "Saved to your organization's knowledge.",
+      answerForm.level === 2 ? "Saved. Waiting for advisor." : "Saved.",
     );
     if (saved) setModal("requirement");
   };
   const advisorAction = async (g: Guidance, action: "verify" | "share") => {
     await perform(
       () => post(`/guidance/${g.id}/${action}`),
-      action === "verify"
-        ? "Verified. It now counts for events in its scope until it's re-checked."
-        : "Shared with other organizations, with its scope attached.",
+      action === "verify" ? "Verified." : "Shared.",
     );
     await refresh();
   };
@@ -563,13 +565,13 @@ function Workspace() {
       );
       updateCache(updated);
       return updated;
-    }, "PDF extracted. Please verify the facts.");
+    }, "Quote read.");
   };
   const replay = async () => {
     if (!e) return;
     const result = await perform(
       () => post<EventView>(`/events/${e.id}/replay`),
-      "Fresh 2027 workspace created. Prior approvals and private evidence were excluded.",
+      "Next year's plan created.",
     );
     if (result) {
       qc.setQueryData<EventSummary[]>(["events", me.data?.id], (old) => [
@@ -579,7 +581,7 @@ function Workspace() {
       qc.setQueryData(["event", result.id, me.data?.id], result);
       setEventId(result.id);
       await qc.invalidateQueries({ queryKey: ["events"] });
-      setTab("playbook");
+      setTab("assistant");
     }
   };
   const exportPacket = async () => {
@@ -595,27 +597,7 @@ function Workspace() {
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
       return true;
-    }, "Draft packet exported with a provenance manifest and permitted evidence.");
-  };
-  const testSecurity = async () => {
-    const result = await perform(async () => {
-      const check = await api<{
-        actual_authorization_result: number;
-        detail: string;
-        identity: string;
-        document_id: number;
-      }>("/demo/security-check");
-      const response = await fetch(
-        `/api/documents/${check.document_id}/download`,
-        { credentials: "include" },
-      );
-      await response.body?.cancel();
-      return { ...check, actual_authorization_result: response.status };
-    });
-    if (result) {
-      setSecurity(result);
-      setModal("security");
-    }
+    }, "Packet downloaded.");
   };
   const transition = async (
     taskId: number,
@@ -628,7 +610,7 @@ function Workspace() {
           status,
           evidence_document_id: evidenceId,
         }),
-      "Workflow updated.",
+      "Updated.",
     );
     await refresh();
   };
@@ -642,7 +624,7 @@ function Workspace() {
         body: form,
       });
       await refresh();
-    }, "Supporting evidence stored privately. Select it to record preparation.");
+    }, "File added.");
   };
   if (me.isPending || events.isPending || (!e && current.isPending))
     return <WorkspaceSkeleton />;
@@ -680,9 +662,7 @@ function Workspace() {
       Number(b.late) - Number(a.late) ||
       verdictRank[a.verdict] - verdictRank[b.verdict],
   );
-  const feasibility = e.analysis.feasibility;
   const actionCount = requirements.filter((r) => r.verdict !== "INFO").length;
-  const telemetry = e.analysis.telemetry;
   const suspicious = e.documents.some((d) => d.suspicious.length > 0);
   const requirement = requirements.find((r) => r.id === reqId) ?? null;
   const taskFor = (key: string) => e.tasks.find((t) => t.key === key);
@@ -702,43 +682,21 @@ function Workspace() {
         ? draft.activities.filter((a) => a !== id)
         : [...draft.activities, id],
     );
+  const orgName =
+    org === "rha"
+      ? "Residence Hall Association"
+      : org === "ieee"
+        ? "IEEE Student Chapter"
+        : "Student Government Association";
+  const pkg =
+    assistantResult && assistantResult.revision === e.revision
+      ? assistantResult.package
+      : e.package;
   return (
-    <div className={`app-shell ${pitchMode ? "pitch-mode" : ""}`}>
+    <div className="app-shell">
       <a className="skip-link" href="#workspace-main">
-        Skip to event workspace
+        Skip to content
       </a>
-      <aside className="rail">
-        <a className="rail-logo" href="/" aria-label="RIPPLE home">
-          <Waves size={26} />
-        </a>
-        <button
-          className={tab === "workspace" ? "active" : ""}
-          aria-label="Event workspace"
-          onClick={() => setTab("workspace")}
-        >
-          <Layers3 size={21} />
-        </button>
-        <button
-          className={tab === "playbook" ? "active" : ""}
-          aria-label="Institutional memory"
-          onClick={() => setTab("playbook")}
-        >
-          <BookOpen size={21} />
-        </button>
-        <button
-          className={tab === "audit" ? "active" : ""}
-          aria-label="Audit history"
-          onClick={() => setTab("audit")}
-        >
-          <History size={21} />
-        </button>
-        <div className="rail-bottom">
-          <button aria-label="Test access permissions" onClick={testSecurity}>
-            <ShieldCheck size={21} />
-          </button>
-          <div className="rail-avatar">{me.data?.name[0]}</div>
-        </div>
-      </aside>
       <div className="application">
         <header className="topbar">
           <a className="brand" href="/">
@@ -750,43 +708,11 @@ function Workspace() {
               <Users size={15} />
             </span>
             <span>
-              {org === "rha"
-                ? "Residence Hall Association"
-                : org === "ieee"
-                  ? "IEEE Student Chapter"
-                  : "Student Government Association"}
-              <small>University of Southern Mississippi · demo</small>
+              {orgName}
+              <small>Southern Miss</small>
             </span>
-            <ChevronDown size={13} />
           </div>
           <div className="topbar-right">
-            <div
-              className="telemetry"
-              title={`Actual backend evaluation; ${telemetry.rules_evaluated} rules. Browser request: ${networkMs?.toFixed(0) ?? "—"} ms. Event extraction calls: ${telemetry.event_llm_calls}`}
-            >
-              <span className="pulse" />
-              <span>
-                <b>{telemetry.evaluation_ms.toFixed(2)} ms</b> engine
-              </span>
-              <i />
-              <span>
-                <b>{telemetry.llm_calls}</b> LLM calls ·{" "}
-                <b>{telemetry.llm_tokens ?? "not reported"}</b> tokens
-              </span>
-            </div>
-            <button
-              className="icon-button notification"
-              aria-label="View action items"
-              onClick={() => {
-                setTab("workspace");
-                document
-                  .getElementById("action-center")
-                  ?.scrollIntoView({ behavior: "smooth" });
-              }}
-            >
-              <Bell size={18} />
-              <i />
-            </button>
             <div className="profile-display">
               <span>
                 <b>{me.data?.name}</b>
@@ -819,65 +745,59 @@ function Workspace() {
               }
             />
           )}
-          <div className="breadcrumb">
-            Organization workspace <ChevronRight size={12} /> Events{" "}
-            <ChevronRight size={12} />
-            <span>{e.year} planning</span>
-            {(events.data?.length ?? 0) > 1 && (
-              <select
-                className="event-picker"
-                aria-label="Current event"
-                value={eventId ?? ""}
-                onChange={(ev) => setEventId(Number(ev.target.value))}
-              >
-                {events.data?.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.year} · {item.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            <span className="demo-badge">SYNTHETIC DEMO</span>
-          </div>
           <div className="event-heading">
             <div>
-              <div className="title-kicker">
-                <span className="yellow-line" /> EVERY EVENT LEAVES A BLUEPRINT.
+              <div className="event-switch">
+                {(events.data?.length ?? 0) > 1 && (
+                  <select
+                    className="event-picker"
+                    aria-label="Current event"
+                    value={eventId ?? ""}
+                    onChange={(ev) => setEventId(Number(ev.target.value))}
+                  >
+                    {events.data?.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.year} · {item.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {role !== "incoming_treasurer" && (
+                  <button
+                    className="text-button"
+                    disabled={busy || !connected}
+                    onClick={newEvent}
+                  >
+                    <Plus size={13} />
+                    New event
+                  </button>
+                )}
+                {me.data?.demo_only && (
+                  <span className="demo-badge">DEMO DATA</span>
+                )}
               </div>
               <h1>{e.name}</h1>
               <div className="event-meta">
                 <span>
                   <CalendarDays size={14} />
                   {e.facts.event_date
-                    ? new Date(
-                        e.facts.event_date + "T12:00:00",
-                      ).toLocaleDateString("en-US", {
-                        month: "short",
-                        day: "numeric",
-                        year: "numeric",
-                      })
-                    : "Date unconfirmed"}
+                    ? prettyDate(e.facts.event_date, true)
+                    : "No date"}
                 </span>
                 <span>
                   <Users size={14} />
-                  {e.facts.attendee_count ?? "—"} attendees
-                </span>
-                <span>
-                  <i className="dot unknown" />
-                  {e.confirmed
-                    ? "Facts confirmed"
-                    : "Facts awaiting confirmation"}
+                  {e.facts.attendee_count ?? "—"} people
                 </span>
               </div>
             </div>
             <div className="heading-actions">
               <button
-                className="button primary"
+                className="button quiet"
                 onClick={exportPacket}
                 disabled={busy || !connected}
               >
                 <ArrowDownToLine size={15} />
-                Export draft packet
+                Download packet
               </button>
             </div>
           </div>
@@ -885,156 +805,85 @@ function Workspace() {
             <DemoGuide
               stage={demoStage}
               busy={busy || !connected}
-              focus={pitchMode}
-              onFocus={() => setPitchMode((value) => !value)}
-              onStage={setDemoStage}
               onAction={runDemoBeat}
               onReset={resetDemo}
             />
           )}
           <div className="workspace-bar">
             <div className="tabs">
-              <button
-                className={tab === "workspace" ? "active" : ""}
-                onClick={() => setTab("workspace")}
-              >
-                <Layers3 size={15} />
-                Event plan
-              </button>
-              <button
-                className={tab === "playbook" ? "active" : ""}
-                onClick={() => setTab("playbook")}
-              >
-                <BookOpen size={15} />
-                Knowledge & handover
-              </button>
-              <button
-                className={tab === "audit" ? "active" : ""}
-                onClick={() => setTab("audit")}
-              >
-                <History size={15} />
-                Activity
-              </button>
+              {(
+                [
+                  ["assistant", "Assistant", <Sparkles key="a" size={15} />],
+                  ["details", "Details", <Layers3 key="d" size={15} />],
+                  ["playbook", "Knowledge", <BookOpen key="k" size={15} />],
+                  ["audit", "History", <History key="h" size={15} />],
+                ] as const
+              ).map(([id, label, icon]) => (
+                <button
+                  key={id}
+                  className={tab === id ? "active" : ""}
+                  aria-pressed={tab === id}
+                  onClick={() => setTab(id)}
+                >
+                  {icon}
+                  {label}
+                </button>
+              ))}
             </div>
-            <div className="perspective">
-              <span>Demo perspective</span>
-              <select
-                aria-label="Demo perspective"
-                value={me.data?.id}
-                onChange={(ev) => switchUser(ev.target.value)}
-                disabled={busy}
-              >
-                {demoUsers.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {me.data?.demo_only && (
+              <div className="perspective">
+                <select
+                  aria-label="Demo perspective"
+                  value={me.data?.id}
+                  onChange={(ev) => switchUser(ev.target.value)}
+                  disabled={busy}
+                >
+                  {demoUsers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
           {role === "incoming_treasurer" && e.year < 2027 && (
             <div className="info-banner">
               <LockKeyhole size={17} />
-              You’re viewing a historical playbook as the incoming treasurer.
-              Replay it to create your new planning workspace.
-              <button onClick={replay}>
-                Replay for 2027 <ArrowRight size={14} />
+              Last year&apos;s event is read-only.
+              <button onClick={replay} disabled={busy}>
+                Plan next year&apos;s event <ArrowRight size={14} />
               </button>
             </div>
           )}
-          <section
-            className={`feasibility ${feasibility.status.toLowerCase()}`}
-            aria-label="Can we make this happen?"
-          >
-            <span className="feasibility-icon">
-              {feasibility.status === "NOT_FEASIBLE_AS_PLANNED" ? (
-                <CalendarClock size={22} />
-              ) : feasibility.status === "ON_TRACK" ? (
-                <CheckCheck size={22} />
-              ) : (
-                <CircleAlert size={22} />
-              )}
-            </span>
-            <div className="feasibility-main">
-              <span className="eyebrow">CAN WE MAKE THIS HAPPEN?</span>
-              <strong data-testid="feasibility-status">
-                {statusLabel[feasibility.status]}
-              </strong>
-              <p>{feasibility.headline}</p>
-              <small>
-                Event {prettyDate(feasibility.event_date, true)} ·{" "}
-                {feasibility.days_until ?? "—"} days away · Eagle Hub form by{" "}
-                {prettyDate(feasibility.submit_by)} · approved by{" "}
-                {prettyDate(feasibility.form_approved_by)}
-              </small>
-            </div>
-            {feasibility.earliest_feasible_date && (
-              <button
-                className="button primary"
-                disabled={readOnly || busy}
-                onClick={() =>
-                  simulate({
-                    ...draft,
-                    event_date: feasibility.earliest_feasible_date,
-                  })
-                }
-              >
-                Move to {prettyDate(feasibility.earliest_feasible_date)}
-                <ArrowRight size={14} />
-              </button>
-            )}
-          </section>
-          <section className="kpi-row" aria-label="Event overview">
-            <Kpi
-              label="OFFICES INVOLVED"
-              value={String(feasibility.offices.length).padStart(2, "0")}
-              note={feasibility.offices.slice(0, 3).join(" · ")}
-              icon={<Users size={18} />}
-            />
-            <Kpi
-              label="NOT WITH UNIVERSITY FUNDS"
-              value={currency(feasibility.money.not_with_funds)}
-              note="As planned · see alternatives"
-              icon={<Ban size={18} />}
-              tone="amber"
-            />
-            <Kpi
-              label="NEEDS APPROVAL FIRST"
-              value={currency(feasibility.money.needs_approval)}
-              note={`${currency(feasibility.money.cleared ?? "0")} approval recorded`}
-              icon={<FileCheck2 size={18} />}
-            />
-            <Kpi
-              label="AVOIDABLE CHARGES"
-              value={currency(feasibility.money.avoidable)}
-              note="Sales tax on a tax-exempt purchase"
-              icon={<Clock3 size={18} />}
-            />
-            <Kpi
-              label="OPEN QUESTIONS"
-              value={String(feasibility.open_questions.length).padStart(2, "0")}
-              note="Ask once · saved for next year"
-              icon={<CircleHelp size={18} />}
-              tone="amber"
-            />
-          </section>
-          {e.year >= 2027 && tab === "workspace" && (
+          {e.year >= 2027 && tab === "assistant" && (
             <HandoverStrip
               lessons={e.playbook?.knowledge.lessons ?? []}
-              onMemory={() => setTab("playbook")}
               onCompare={compare}
             />
           )}
-          {tab === "workspace" ? (
+          {tab === "assistant" ? (
+            <Assistant
+              pkg={pkg}
+              busy={busy}
+              readOnly={readOnly}
+              text={askText}
+              onText={setAskText}
+              onAsk={() => void askAssistant(askText)}
+              onMove={(date) => void simulate({ ...draft, event_date: date })}
+              onOpen={(id) => {
+                const r = requirements.find((x) => x.id === id);
+                if (r) openRequirement(r);
+              }}
+            />
+          ) : tab === "details" ? (
             <>
               <div className="workspace-grid">
                 <section className="panel intake-panel">
                   <div className="panel-heading">
                     <div>
-                      <span className="eyebrow">THE PLAN</span>
-                      <h2>Describe your event</h2>
+                      <h2>Plan</h2>
                     </div>
-                    <span className="step-number">01</span>
                   </div>
                   <div className="intake-body">
                     <div className="plan-grid">
@@ -1099,7 +948,7 @@ function Workspace() {
                         </select>
                       </label>
                     </div>
-                    <div className="section-label">WHAT&apos;S HAPPENING</div>
+                    <div className="section-label">ACTIVITIES</div>
                     <div
                       className="activity-chips"
                       role="group"
@@ -1133,7 +982,7 @@ function Workspace() {
                         Open to the community
                       </label>
                     </div>
-                    <div className="section-label">VENDOR QUOTE · OPTIONAL</div>
+                    <div className="section-label">QUOTE</div>
                     <button
                       type="button"
                       disabled={readOnly || busy}
@@ -1152,13 +1001,10 @@ function Workspace() {
                       <span className="upload-icon">
                         <UploadCloud size={22} />
                       </span>
-                      <strong>Drop a vendor quote</strong>
+                      <strong>Drop a quote PDF</strong>
                       <p>
-                        or <span>browse files</span> · PDF up to 8 MB
+                        or <span>browse</span>
                       </p>
-                      <small>
-                        <LockKeyhole size={10} /> Private to your organization
-                      </small>
                     </button>
                     <input
                       type="file"
@@ -1172,24 +1018,6 @@ function Workspace() {
                         ev.target.value = "";
                       }}
                     />
-                    <div className="demo-load">
-                      <button
-                        className="button small"
-                        disabled={busy || readOnly}
-                        onClick={() => loadQuote(false)}
-                      >
-                        <Plus size={13} />
-                        Load sample quote
-                      </button>
-                      <button
-                        title="Test adversarial-document defenses"
-                        aria-label="Load poisoned invoice"
-                        disabled={busy || readOnly}
-                        onClick={() => loadQuote(true)}
-                      >
-                        <FlaskConical size={16} />
-                      </button>
-                    </div>
                     {e.documents
                       .filter((d) => d.category === "quote")
                       .slice(-1)
@@ -1205,7 +1033,7 @@ function Workspace() {
                           <div className="pdf-icon">PDF</div>
                           <span>
                             <strong>{doc.filename}</strong>
-                            <small>Text extracted · private PDF</small>
+                            <small>Quote</small>
                           </span>
                           <ArrowUpRight size={15} />
                         </button>
@@ -1214,8 +1042,7 @@ function Workspace() {
                       <div className="poison-notice">
                         <ShieldCheck size={15} />
                         <span>
-                          <b>Untrusted instructions ignored</b>Vendor approval
-                          claims have no authority.
+                          <b>Vendor instructions ignored</b>
                         </span>
                       </div>
                     )}
@@ -1331,7 +1158,7 @@ function Workspace() {
                     <details className="provenance">
                       <summary>
                         <FileText size={12} />
-                        Source provenance <ChevronDown size={12} />
+                        Where these came from <ChevronDown size={12} />
                       </summary>
                       {e.provenance.slice(-8).map((p, i) => (
                         <div key={i}>
@@ -1377,9 +1204,6 @@ function Workspace() {
                       <Check size={15} />
                       {e.confirmed ? "Plan confirmed" : "Confirm the plan"}
                     </button>
-                    <p className="tiny-note">
-                      Confirming the plan is not approval from any office.
-                    </p>
                   </div>
                 </section>
                 <Graph
@@ -1390,30 +1214,13 @@ function Workspace() {
                 <section className="panel action-panel" id="action-center">
                   <div className="panel-heading">
                     <div>
-                      <span className="eyebrow">
-                        POLICIES, PEOPLE, DEADLINES
-                      </span>
                       <h2>
                         What it takes{" "}
                         <span className="count">{actionCount}</span>
                       </h2>
                     </div>
-                    <span className="step-number">03</span>
                   </div>
                   <div className="action-body">
-                    <div className="attention-box">
-                      <span className="attention-icon">
-                        <CircleAlert size={18} />
-                      </span>
-                      <div>
-                        <strong>Know before you commit</strong>
-                        <p>
-                          Every item cites its source or a recorded answer.
-                          <br />
-                          Offices decide. RIPPLE keeps you ready.
-                        </p>
-                      </div>
-                    </div>
                     <div className="action-list">
                       {requirements.map((r) => (
                         <button
@@ -1463,13 +1270,20 @@ function Workspace() {
                       </span>
                       <p>
                         {taskFor("advisor")?.status === "COMPLETED"
-                          ? "Internal review recorded. Each office still makes its own decision."
-                          : "Your advisor reviews the plan. That's internal review, not university approval."}
+                          ? "Internal review recorded"
+                          : e.confirmed
+                            ? "Not reviewed yet"
+                            : "Waiting for the plan to be confirmed"}
                       </p>
                       {role === "advisor" && (
                         <button
                           className="button small full"
-                          disabled={busy}
+                          disabled={
+                            busy ||
+                            readOnly ||
+                            !e.confirmed ||
+                            taskFor("advisor")?.status === "COMPLETED"
+                          }
                           onClick={() =>
                             transition(taskFor("advisor")!.id, "COMPLETED")
                           }
@@ -1486,18 +1300,10 @@ function Workspace() {
                 <div className="task-heading">
                   <div>
                     <h2>
-                      Who does what, by when{" "}
+                      Tasks{" "}
                       <span className="count">{e.tasks.length} tasks</span>
                     </h2>
-                    <p>
-                      Deadlines count back from your event date. Offices decide;
-                      you record what they said.
-                    </p>
                   </div>
-                  <span>
-                    <i className="dot pass" />
-                    Persisted workflow
-                  </span>
                 </div>
                 <div className="task-table-wrap">
                   <table>
@@ -1564,7 +1370,7 @@ function Workspace() {
                                     { user_id: ev.target.value },
                                   );
                                   await refresh();
-                                }, "Task owner assigned.")
+                                }, "Assigned.")
                               }
                             >
                               <option value="">
@@ -1592,13 +1398,9 @@ function Workspace() {
                           </td>
                           <td>
                             {t.key === "facts" ? (
-                              <button
-                                className="text-button"
-                                disabled={readOnly || busy || e.confirmed}
-                                onClick={() => simulate(draft, true)}
-                              >
-                                Confirm plan <ArrowRight size={12} />
-                              </button>
+                              <span className="success-text">
+                                {e.confirmed ? "Done" : "—"}
+                              </span>
                             ) : t.status === "COMPLETED" ? (
                               <span className="success-text">
                                 {t.task_type === "internal_review"
@@ -1630,27 +1432,7 @@ function Workspace() {
           ) : tab === "playbook" ? (
             <section className="memory-layout">
               <div className="panel memory-main">
-                <span className="eyebrow">
-                  KNOWLEDGE THAT DOESN&apos;T GRADUATE
-                </span>
-                <h2>
-                  Ask once.
-                  <br />
-                  Remember responsibly.
-                </h2>
-                <p className="memory-lead">
-                  Every answer keeps its source, who confirmed it, what it
-                  covers, and when to re-check it. It stays private to your
-                  organization unless your advisor shares a verified answer.
-                </p>
-                <div className="ladder" aria-label="Evidence levels">
-                  {[1, 2, 3, 4].map((level) => (
-                    <span key={level} className={`level-badge l${level}`}>
-                      {level} · {levelLabel[level]}
-                    </span>
-                  ))}
-                </div>
-                <h3>What we know</h3>
+                <h2>What we know</h2>
                 {e.guidance.length ? (
                   e.guidance.map((g) => (
                     <KnowledgeEntry
@@ -1662,17 +1444,10 @@ function Workspace() {
                     />
                   ))
                 ) : (
-                  <div className="empty-state">
-                    Nothing recorded yet. Answers you record on a requirement
-                    appear here.
-                  </div>
+                  <div className="empty-state">Nothing yet.</div>
                 )}
-                <h3>What we learned</h3>
-                {(
-                  e.playbook?.knowledge.lessons ?? [
-                    "Save this event as a playbook to preserve preparation knowledge.",
-                  ]
-                ).map((lesson, i) => (
+                <h3>Lessons</h3>
+                {(e.playbook?.knowledge.lessons ?? []).map((lesson, i) => (
                   <div className="lesson" key={lesson}>
                     <span>0{i + 1}</span>
                     <p>{lesson}</p>
@@ -1689,114 +1464,38 @@ function Workspace() {
                     </div>
                   ))}
                 </div>
-                <div className="memory-actions">
-                  <button
-                    className="button quiet"
-                    disabled={busy || readOnly}
-                    onClick={() =>
-                      perform(
-                        () => post(`/events/${e.id}/playbook`),
-                        "Reusable playbook saved without restricted documents.",
-                      ).then(refresh)
-                    }
-                  >
-                    <BookOpen size={15} />
-                    Save as reusable playbook
-                  </button>
-                  {e.year < 2027 && (
-                    <button
-                      className="button primary"
-                      disabled={busy}
-                      onClick={replay}
-                    >
-                      Plan next year&apos;s event <ArrowRight size={15} />
-                    </button>
-                  )}
-                </div>
               </div>
-              <div className="panel memory-aside">
-                <div className="memory-icon">
-                  <FolderLock size={32} />
+              {e.documents.some((d) => d.zone === 3) && (
+                <div className="panel memory-aside">
+                  <h3>Protected files</h3>
+                  {e.documents
+                    .filter((d) => d.zone === 3)
+                    .map((d) => (
+                      <button
+                        className="restricted-document"
+                        key={d.id}
+                        onClick={() =>
+                          perform(async () => {
+                            await api(`/documents/${d.id}`);
+                            setPreview(d);
+                            setModal("preview");
+                          })
+                        }
+                      >
+                        <LockKeyhole size={15} />
+                        <span>
+                          {d.filename}
+                          <small>{d.restricted ? "Locked" : "Open"}</small>
+                        </span>
+                        <ArrowUpRight size={14} />
+                      </button>
+                    ))}
                 </div>
-                <h3>
-                  Knowledge travels.
-                  <br />
-                  Private evidence stays protected.
-                </h3>
-                <p>
-                  Next year&apos;s plan carries the answers and lessons. It
-                  resets approvals, asks for fresh confirmation, and assigns the
-                  incoming officer.
-                </p>
-                <div className="security-list">
-                  <span>
-                    <Check size={15} />
-                    Organization-owned playbook
-                  </span>
-                  <span>
-                    <Check size={15} />
-                    Answers re-checked each July 1
-                  </span>
-                  <span>
-                    <Check size={15} />
-                    No copied signatures
-                  </span>
-                  <span>
-                    <LockKeyhole size={15} />
-                    Restricted prior-year evidence
-                  </span>
-                </div>
-                {e.documents
-                  .filter((d) => d.zone === 3)
-                  .map((d) => (
-                    <button
-                      className="restricted-document"
-                      key={d.id}
-                      onClick={() =>
-                        perform(async () => {
-                          await api(`/documents/${d.id}`);
-                          setPreview(d);
-                          setModal("preview");
-                        })
-                      }
-                    >
-                      <LockKeyhole size={15} />
-                      <span>
-                        {d.filename}
-                        <small>
-                          {d.restricted
-                            ? "Your role cannot access this evidence"
-                            : "Current role has restricted access"}
-                        </small>
-                      </span>
-                      <ArrowUpRight size={14} />
-                    </button>
-                  ))}
-                <button className="button quiet full" onClick={testSecurity}>
-                  Run access check <ShieldCheck size={14} />
-                </button>
-                {e.previous_id && (
-                  <button
-                    className="text-button"
-                    onClick={() => {
-                      setEventId(e.previous_id);
-                      setTab("playbook");
-                    }}
-                  >
-                    <ArrowLeft size={13} />
-                    View historical playbook
-                  </button>
-                )}
-              </div>
+              )}
             </section>
           ) : (
             <section className="panel audit-panel">
-              <span className="eyebrow">ACCOUNTABLE BY DESIGN</span>
-              <h2>Event activity</h2>
-              <p>
-                Server-recorded actions for this organization. No financial
-                credentials are logged.
-              </p>
+              <h2>History</h2>
               {e.audit.length ? (
                 e.audit.map((a) => (
                   <div className="audit-row" key={a.id}>
@@ -1811,37 +1510,10 @@ function Workspace() {
                   </div>
                 ))
               ) : (
-                <div className="empty-state">
-                  Your event history begins when you review facts or prepare a
-                  packet.
-                </div>
+                <div className="empty-state">Nothing yet.</div>
               )}
             </section>
           )}
-          <footer>
-            <span>
-              <Waves size={15} />
-              RIPPLE <i />
-              Every event leaves a blueprint.
-            </span>
-            <div>
-              <span>
-                <LockKeyhole size={12} />
-                Private demo workspace
-              </span>
-              <button disabled={busy} onClick={resetDemo}>
-                <RotateCcw size={12} />
-                Reset demo
-              </button>
-              <a
-                href="http://127.0.0.1:8000/docs"
-                target="_blank"
-                rel="noreferrer"
-              >
-                API docs <ArrowUpRight size={11} />
-              </a>
-            </div>
-          </footer>
         </main>
       </div>
       {identityPending && (
@@ -1883,18 +1555,15 @@ function Workspace() {
                 ? "Record an answer"
                 : modal === "preview"
                   ? "Private PDF preview"
-                  : modal === "security"
-                    ? "Access check"
-                    : modal === "task"
-                      ? "Workflow task details"
-                      : modal === "comparison"
-                        ? "Compared with last year"
-                        : "Draft message"
+                  : modal === "task"
+                    ? "Workflow task details"
+                    : modal === "comparison"
+                      ? "Compared with last year"
+                      : "Draft message"
           }
         >
           {modal === "requirement" && requirement && (
             <>
-              <span className="eyebrow">WHAT IT TAKES</span>
               <h2>{requirement.title}</h2>
               <span
                 className={`status-tag ${requirement.late ? "fail" : verdictTone[requirement.verdict]}`}
@@ -1905,7 +1574,7 @@ function Workspace() {
               </span>
               <p className="modal-lead">{requirement.summary}</p>
               <div className="remediation">
-                <b>What to do</b>
+                <b>Do this</b>
                 <p>{requirement.action}</p>
               </div>
               <div className="req-meta">
@@ -1917,7 +1586,7 @@ function Workspace() {
                   <small>BY WHEN</small>
                   {requirement.due_date
                     ? `${prettyDate(requirement.due_date, true)} · ${requirement.lead_note ?? ""}`
-                    : "No published lead time. Ask how much notice they need."}
+                    : "Ask them"}
                 </span>
                 {requirement.amount && (
                   <span>
@@ -1928,14 +1597,14 @@ function Workspace() {
               </div>
               {requirement.alternative && (
                 <div className="alternative">
-                  <b>An alternative to discuss</b>
+                  <b>Or</b>
                   <p>{requirement.alternative}</p>
                 </div>
               )}
               {requirement.note && (
                 <p className="tiny-note">{requirement.note}</p>
               )}
-              <h3>Published sources</h3>
+              <h3>Sources</h3>
               {requirement.source_ids.map((id) => {
                 const source = e.sources.find((src) => src.id === id);
                 return source ? (
@@ -1943,9 +1612,6 @@ function Workspace() {
                     <div>
                       <FileText size={17} />
                       <b>{source.name}</b>
-                      <span className="level-badge l1">
-                        1 · Published policy
-                      </span>
                     </div>
                     <p>{source.passage}</p>
                     <small>{source.version}</small>
@@ -1958,9 +1624,7 @@ function Workspace() {
                         Open the source <ArrowUpRight size={11} />
                       </a>
                     ) : (
-                      <small className="pending-link">
-                        Link to the posted guidance still to be confirmed.
-                      </small>
+                      <small className="pending-link">Link pending</small>
                     )}
                   </div>
                 ) : null;
@@ -1977,9 +1641,7 @@ function Workspace() {
                   />
                 ))
               ) : (
-                <p className="tiny-note">
-                  Nothing recorded yet for this requirement.
-                </p>
+                <p className="tiny-note">Nothing yet.</p>
               )}
               {requirement.verdict !== "INFO" && (
                 <div className="task-detail-actions">
@@ -2004,12 +1666,8 @@ function Workspace() {
           )}
           {modal === "answer" && answerForm && (
             <>
-              <span className="eyebrow">ASK ONCE, REMEMBER RESPONSIBLY</span>
               <h2>Record an answer</h2>
-              <p className="modal-lead">
-                Say how strong it is. Only an office&apos;s written answer,
-                verified by your advisor, can settle a question.
-              </p>
+
               <div
                 className="level-picker"
                 role="radiogroup"
@@ -2027,9 +1685,9 @@ function Workspace() {
                       onChange={() => setAnswerForm({ ...answerForm, level })}
                     />
                     {level === 2
-                      ? "An office answered in writing"
+                      ? "Office replied in writing"
                       : level === 3
-                        ? "This happened to us"
+                        ? "It happened to us"
                         : "Someone remembers"}
                   </label>
                 ))}
@@ -2054,7 +1712,7 @@ function Workspace() {
                 />
               </label>
               <label className="field">
-                <span>Their answer, in their words</span>
+                <span>Their answer</span>
                 <textarea
                   className="email-editor short"
                   aria-label="Answer"
@@ -2066,7 +1724,7 @@ function Workspace() {
               </label>
               <div className="sim-grid">
                 <label className="field">
-                  <span>Notice they need (days)</span>
+                  <span>Notice needed (days)</span>
                   <input
                     type="number"
                     min="1"
@@ -2113,7 +1771,7 @@ function Workspace() {
                     })
                   }
                 >
-                  Use the fictional demo reply
+                  Use demo reply
                 </button>
               )}
               <div className="task-detail-actions">
@@ -2130,33 +1788,21 @@ function Workspace() {
                   Save to knowledge
                 </button>
               </div>
-              <p className="tiny-note">
-                Saved privately to your organization. Don&apos;t paste
-                passwords, card numbers, or personal identifiers.
-              </p>
+              <p className="tiny-note">No passwords or card numbers.</p>
             </>
           )}
           {modal === "preview" && preview && (
             <>
-              <span className="eyebrow">AUTHENTICATED DOCUMENT ACCESS</span>
               <h2>{preview.filename}</h2>
               <iframe
                 title="Private quote PDF"
                 src={`/api/documents/${preview.id}/download`}
               />
-              <p className="tiny-note">
-                Synthetic data only. Files remain private to permitted roles.
-              </p>
             </>
           )}
           {modal === "email" && (
             <>
-              <span className="eyebrow">YOUR WORDS, WITH A HEAD START</span>
-              <h2>Draft the question</h2>
-              <p className="modal-lead">
-                Edit and send it yourself. When they reply, record the answer so
-                the next officer has it.
-              </p>
+              <h2>Draft</h2>
               <textarea
                 className="email-editor"
                 aria-label="Draft vendor email"
@@ -2168,44 +1814,13 @@ function Workspace() {
                 onClick={() =>
                   perform(
                     () => navigator.clipboard.writeText(email),
-                    "Draft copied to clipboard.",
+                    "Copied.",
                   )
                 }
               >
                 <Mail size={15} />
-                Copy reviewed draft
+                Copy
               </button>
-            </>
-          )}
-          {modal === "security" && security && (
-            <>
-              <span className="eyebrow">SERVER-ENFORCED ACCESS</span>
-              <h2>Permissions, put to the test.</h2>
-              <div
-                className={`security-result ${security.actual_authorization_result === 403 ? "denied" : "allowed"}`}
-              >
-                <LockKeyhole size={27} />
-                <b>HTTP {security.actual_authorization_result}</b>
-                <span>
-                  {security.actual_authorization_result === 403
-                    ? "Forbidden · access denied"
-                    : "Permitted for this current role"}
-                </span>
-              </div>
-              <p className="modal-lead">{security.detail}</p>
-              <div className="source-card">
-                <b>Resource: RHA prior-year receipt</b>
-                <p>Authenticated identity: {security.identity}</p>
-                <small>
-                  The same backend authorization function protects document
-                  metadata, downloads, and exports. User-provided role headers
-                  are ignored.
-                </small>
-              </div>
-              <p className="tiny-note">
-                Switch to the IEEE officer or incoming treasurer and repeat this
-                check to see a real denial.
-              </p>
             </>
           )}
           {modal === "task" && e.tasks.find((t) => t.id === selectedTaskId) && (
@@ -2225,9 +1840,7 @@ function Workspace() {
           )}
           {modal === "comparison" && comparison && (
             <>
-              <span className="eyebrow">THE HANDOVER</span>
-              <h2>Same plan. Fresh approvals. Kept knowledge.</h2>
-              <p className="modal-lead">{comparison.label}</p>
+              <h2>Compared with last year</h2>
               <h3>Carried forward</h3>
               {comparison.carried_knowledge.length ? (
                 comparison.carried_knowledge.map((k, i) => (
@@ -2256,9 +1869,6 @@ function Workspace() {
                   <p>{c.detail}</p>
                 </div>
               ))}
-              <p className="tiny-note">
-                No approval, signature, or private receipt was carried forward.
-              </p>
             </>
           )}
           {toast && (
@@ -2344,37 +1954,6 @@ function KnowledgeEntry({
           )}
         </div>
       )}
-    </div>
-  );
-}
-function Kpi({
-  label,
-  value,
-  note,
-  icon,
-  tone = "",
-  progress,
-}: {
-  label: string;
-  value: string;
-  note: string;
-  icon: React.ReactNode;
-  tone?: string;
-  progress?: number;
-}) {
-  return (
-    <div className={`kpi ${tone}`}>
-      <div className="kpi-label">
-        {label}
-        <span>{icon}</span>
-      </div>
-      <strong>{value}</strong>
-      {progress !== undefined && (
-        <div className="progress-track">
-          <i style={{ width: `${progress}%` }} />
-        </div>
-      )}
-      <p>{note}</p>
     </div>
   );
 }

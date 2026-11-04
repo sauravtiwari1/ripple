@@ -82,6 +82,6 @@ def document_access(db, user, doc_id):
     if doc.zone == 3 and m.role not in ("treasurer", "advisor") and not new_year_officer:
         raise HTTPException(
             403,
-            "Restricted prior-year evidence requires a permitted current role or explicitly authorized reviewer.",
+            "Restricted: last year's receipts are locked for your role.",
         )
     return doc

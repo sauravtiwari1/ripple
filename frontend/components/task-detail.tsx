@@ -29,7 +29,6 @@ export default function TaskDetail({
   );
   return (
     <>
-      <span className="eyebrow">PERSISTENT WORKFLOW</span>
       <h2>{task.title}</h2>
       <span className={`task-status ${task.status.toLowerCase()}`}>
         {task.status.replaceAll("_", " ")}
@@ -40,20 +39,7 @@ export default function TaskDetail({
           {task.office ? `${task.office} · ` : ""}prepared by{" "}
           {task.assigned_user_id || task.owner_role}
         </b>
-        <p>
-          {task.due_date
-            ? `Due ${task.due_date}`
-            : "No published lead time. Ask the office how much notice they need."}
-        </p>
-        <small>
-          {task.task_type === "official"
-            ? "The office decides. Attach their written approval to record it; RIPPLE never grants approval."
-            : task.task_type === "question"
-              ? "This closes when the office's written answer is recorded in Knowledge and verified by your advisor."
-              : task.task_type === "internal_review"
-                ? "Advisor acknowledgment records internal review only. It is not university authorization."
-                : "Completing this records your work and its supporting file."}
-        </small>
+        <p>{task.due_date ? `Due ${task.due_date}` : "No set date"}</p>
       </div>
       <h3>Prerequisites</h3>
       <div className="task-prerequisites">
@@ -69,7 +55,7 @@ export default function TaskDetail({
             );
           })
         ) : (
-          <p>No prerequisites. Confirm these facts in the intake pane.</p>
+          <p>None</p>
         )}
       </div>
       {(task.task_type === "preparation" || task.task_type === "official") &&
@@ -82,10 +68,7 @@ export default function TaskDetail({
             </h3>
             <label className="evidence-upload">
               <UploadCloud size={19} />
-              <span>
-                Upload a private evidence PDF
-                <small>8 MB maximum · synthetic documents only</small>
-              </span>
+              <span>Upload a PDF</span>
               <input
                 aria-label="Upload task evidence"
                 type="file"
@@ -98,14 +81,14 @@ export default function TaskDetail({
               />
             </label>
             <label className="field">
-              <span>Select an uploaded supporting file</span>
+              <span>File</span>
               <select
                 aria-label="Task evidence document"
                 value={evidenceId}
                 disabled={busy || readOnly}
                 onChange={(ev) => setEvidenceId(ev.target.value)}
               >
-                <option value="">Choose evidence</option>
+                <option value="">Choose a file</option>
                 {documents.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.filename}
@@ -117,13 +100,6 @@ export default function TaskDetail({
         )}
       {task.key !== "facts" && !closed && (
         <div className="task-detail-actions">
-          <button
-            className="button quiet"
-            disabled={busy || readOnly || task.status === "IN_PROGRESS"}
-            onClick={() => onTransition(task.id, "IN_PROGRESS")}
-          >
-            Start
-          </button>
           {task.task_type === "official" || task.task_type === "question" ? (
             <>
               <button
@@ -183,10 +159,6 @@ export default function TaskDetail({
           )}
         </div>
       )}
-      <p className="tiny-note">
-        The server checks role, organization, prerequisites, evidence access,
-        and permitted state transitions on every action.
-      </p>
     </>
   );
 }

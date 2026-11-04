@@ -4,7 +4,7 @@
 
 Student organizations can have the budget and still not be allowed to spend it the way they planned. RIPPLE takes an event plan (date, venue, size, who pays, what's happening, plus an optional vendor quote) and shows the policies, offices, approvals and deadlines involved. Every requirement cites a published USM source or a recorded, verified office answer. When a rule is unclear, RIPPLE turns it into a question for the right office and saves the answer, scoped and re-checked each July 1, so the next officer doesn't start over.
 
-RIPPLE doesn't replace Eagle Hub, SOARFIN or any office, and it never approves anything. Offices decide; RIPPLE records what they said. Next.js talks to a persistent FastAPI / SQLAlchemy / SQLite backend. The demo needs no API key or internet after installation.
+RIPPLE doesn't replace Eagle Hub, SOARFIN or any office, and it never approves anything. Offices decide; RIPPLE records what they said. A Vite + React + TypeScript app talks to a persistent FastAPI / SQLAlchemy / SQLite backend. The demo needs no API key or internet after installation.
 
 For a presentation, build the frontend beforehand and run `./scripts/pitch.sh`. See the [60-second demo](./docs/DEMO.md), [pitch](./docs/PITCH.md), [policy sources and evidence ladder](./docs/POLICIES.md), and [security review](./docs/SECURITY-REVIEW.md).
 
@@ -42,7 +42,7 @@ No environment file is required. For customization, copy [.env.example](./.env.e
 ```text
 ripple/
 ├── frontend/
-│   ├── app/                 Next.js workspace, global design, app layout
+│   ├── app/                 Workspace page and global styles (Vite + React + TypeScript)
 │   ├── components/          React Flow graph, task evidence controls, API types
 │   ├── tests/               Playwright desktop and mobile demo tests
 │   └── package.json
@@ -68,6 +68,13 @@ ripple/
 ├── scripts/dev.sh
 └── docs/                    Architecture, security, policy, demo, validation
 ```
+
+## The assistant
+
+The app opens on one question: **What are you planning?** Type or click **Speak** (Chrome/Edge; Web Speech API via `react-speech-recognition`). RIPPLE answers with a short package: the verdict, *Do next* (with dates), *Not with university money*, *Ask first*, and anything still missing.
+
+- **Without a key** a built-in parser reads the description (whole-word matching, no network).
+- **With `OPENROUTER_API_KEY`** an OpenRouter model (default `openrouter/free`) reads it through `instructor` with Pydantic validation, and rewords the package. Free models still need a key, and free use is capped at 20 requests/minute and 50/day without credits. The model can't add a rule, date or amount: reworded lines that introduce any new number are rejected, and verdicts always come from the rules engine. `RIPPLE_OFFLINE=1` (used by the pitch launcher) disables it.
 
 ## What works
 
