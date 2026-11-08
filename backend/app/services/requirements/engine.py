@@ -10,6 +10,15 @@ from decimal import ROUND_HALF_UP, Decimal
 from time import perf_counter_ns
 
 from app.schemas import QuoteFacts
+from app.services.requirements import facts as event_facts
+from app.services.requirements.facts import (  # noqa: F401  (re-exported for existing callers)
+    DINING_ADJACENT,
+    VENUES,
+    activities,
+    food_route,
+    is_eagle,
+    special_reasons,
+)
 
 LSI_BOOKING = "https://usm.campusgroups.com/lsi/booking-spaces-for-events/"
 LSI_FAQ = "https://usm.campusgroups.com/lsi/faqs/"
@@ -442,16 +451,6 @@ LEVELS = {
     4: "Officer recollection",
 }
 
-VENUES = {
-    "union_complex": "Union Complex",
-    "outdoor_space": "outdoor campus space",
-    "residence_hall": "residence hall space",
-    "academic_building": "academic building",
-    "campus_building": "campus building",
-}
-# The Snack Policy bans handing out non-Eagle Dining food in and around these buildings.
-DINING_ADJACENT = {"Thad Cochran Center", "RC Cook Union"}
-
 # Requirement keys and the plan facts they read. Used for telemetry and the policy catalog.
 RULES = {
     "funding": ("Confirm whose money pays", ["funding_source"]),
@@ -564,47 +563,6 @@ def money(v) -> str:
     return format(D(v).quantize(D(".01"), rounding=ROUND_HALF_UP), ".2f")
 
 
-def activities(f: QuoteFacts) -> set[str]:
-    """Officer-selected activities plus those implied by quoted line items."""
-    found = set(f.activities)
-    if f.food_amount:
-        found.add("food")
-    if f.gift_card_amount:
-        found.add("gift_cards")
-    if f.apparel_amount and "giveaway_apparel" not in found:
-        found.add("apparel")
-    return found
-
-
-def is_eagle(name: str | None) -> bool:
-    return any(k in (name or "").lower() for k in ("eagle dining", "aramark"))
-
-
-def food_route(f: QuoteFacts) -> str | None:
-    """Where the food comes from: what the officer said, else what the vendor implies."""
-    if f.food_source:
-        return f.food_source
-    if is_eagle(f.vendor.name):
-        return "eagle_dining"
-    return "caterer" if f.vendor.name else None
-
-
-def special_reasons(f: QuoteFacts) -> list[str]:
-    """Why LSI counts this as a "special event" that needs four weeks (manual, May 2026)."""
-    reasons = []
-    if f.attendee_count is not None and f.attendee_count > 100:
-        reasons.append("more than 100 people")
-    elif f.attendee_count is None and f.scale == "large":
-        reasons.append("a larger event")
-    if f.outside_guests:
-        reasons.append("guests from outside the university")
-    if f.money_collected:
-        reasons.append("money collected")
-    if f.alcohol:
-        reasons.append("alcohol")
-    return reasons
-
-
 def applicable(g: dict, f: QuoteFacts) -> bool:
     """A recorded answer applies only inside its scope and before its re-check date."""
     scope = g.get("scope") or {}
@@ -617,17 +575,18 @@ def applicable(g: dict, f: QuoteFacts) -> bool:
 
 def evaluate_plan(f: QuoteFacts, today: date, guidance: list[dict] | None = None):
     start = perf_counter_ns()
-    acts = activities(f)
-    university = f.funding_source in ("university", "sga", "unknown")
-    sga = f.funding_source == "sga"
-    own = f.funding_source == "org_account"
-    on_campus = f.location != "off_campus"
-    vendor = f.vendor.name or "the vendor"
-    eagle_vendor = is_eagle(f.vendor.name)
-    venue = VENUES.get(f.venue or "", "the venue")
-    near_dining = on_campus and f.venue_name in DINING_ADJACENT
-    route = food_route(f) if "food" in acts else None
-    academic = on_campus and f.venue == "academic_building"
+    # Every condition below reads these registered facts (services/requirements/facts.py).
+    x = event_facts.derive(f)
+    acts = x["activities"]
+    university = x["university_money"]
+    sga = x["sga"]
+    own = x["own_account"]
+    on_campus = x["on_campus"]
+    vendor = x["vendor_label"]
+    venue = x["venue_label"]
+    near_dining = x["near_dining"]
+    route = x["food_route"]
+    academic = x["academic_space"]
     out: list[dict] = []
 
     def add(key, verdict, summary, action, office, sources, **extra):
@@ -671,10 +630,10 @@ def evaluate_plan(f: QuoteFacts, today: date, guidance: list[dict] | None = None
         )
 
     # Every event needs the Eagle Hub form; LSI's lead times depend on what kind of event it is.
-    reasons = special_reasons(f)
+    reasons = x["special_event_reasons"]
     if on_campus:
         lead = 28 if reasons else 14
-        sized = bool(reasons) or f.attendee_count is not None or f.scale is not None
+        sized = x["size_known"]
         offices = ["Leadership & Student Involvement"]
         booking = {
             "union_complex": " Then book the space in myMazevo.",
@@ -759,7 +718,7 @@ def evaluate_plan(f: QuoteFacts, today: date, guidance: list[dict] | None = None
 
     # Food: Eagle Dining caters on campus; university money can't buy outside food for it.
     food_amount = f.food_amount or D(0)
-    quote_food = route == "caterer" or (route == "eagle_dining" and eagle_vendor)
+    quote_food = x["quote_food"]
     with_gratuity = food_amount + (
         (food_amount * (f.gratuity_percent or D(0)) / D(100)).quantize(
             D(".01"), rounding=ROUND_HALF_UP
@@ -771,10 +730,7 @@ def evaluate_plan(f: QuoteFacts, today: date, guidance: list[dict] | None = None
     snacks_ok = f.members_only and (f.food_amount is None or f.food_amount <= D(200))
     university_food_ok = False
     if academic and ("food" in acts or "bake_sale" in acts or "performer" in acts):
-        problems = [
-            *(["food or drink"] if "food" in acts or "bake_sale" in acts else []),
-            *(["amplified sound"] if "performer" in acts else []),
-        ]
+        problems = x["academic_problems"]
         add(
             "academic_space",
             "NOT_ALLOWED",
@@ -1025,9 +981,7 @@ def evaluate_plan(f: QuoteFacts, today: date, guidance: list[dict] | None = None
             task_type="preparation",
         )
 
-    staff_shirts = (
-        university and "apparel" in acts and "giveaway_apparel" not in acts and f.apparel_amount
-    )
+    staff_shirts = x["staff_shirts"]
     if f.sales_tax and university and ((university_food_ok and quote_food) or staff_shirts):
         add(
             "tax",
@@ -1158,15 +1112,7 @@ def evaluate_plan(f: QuoteFacts, today: date, guidance: list[dict] | None = None
             task_type="question",
         )
 
-    agreements = []
-    if f.contract_terms and not eagle_vendor:
-        agreements.append(f"{vendor}'s booking terms")
-    if "inflatable" in acts:
-        agreements.append("the inflatable rental agreement")
-    if "tent_or_stage" in acts:
-        agreements.append("the tent or stage rental agreement")
-    if "performer" in acts:
-        agreements.append("the performer agreement")
+    agreements = x["agreements"]
     if agreements and own:
         add(
             "contract",
@@ -1305,13 +1251,7 @@ def evaluate_plan(f: QuoteFacts, today: date, guidance: list[dict] | None = None
             ["sof-apply", "lsi-sof"],
             task_type="official",
         )
-        outside = [
-            *(["off-campus costs"] if not on_campus else []),
-            *(["the inflatable rental"] if "inflatable" in acts else []),
-            *(["the tent or stage rental"] if "tent_or_stage" in acts else []),
-            *(["the performer"] if "performer" in acts else []),
-            *(["the movie license"] if "movie" in acts else []),
-        ]
+        outside = x["sga_outside_costs"]
         if outside:
             add(
                 "sga_reimburse",

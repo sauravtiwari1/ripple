@@ -1,8 +1,24 @@
-# Data-driven policy engine — Phase 0 findings and plan
+# Data-driven policy engine — plan and progress
 
-Status: Phase 0 complete (inspection only, no code changed). Branch `simplify-assistant`, base commit
-`568c19e` plus uncommitted work. Principle: **Python derives facts. Decision tables define policy.
-Python calculates outcomes. AI proposes updates. Humans approve changes.**
+Principle: **Python derives facts. Decision tables define policy. Python calculates outcomes. AI
+proposes updates. Humans approve changes.** Branch `simplify-assistant`; baseline checkpoint commit
+`230f946`.
+
+## Progress
+
+| Phase | Status | Evidence |
+|---|---|---|
+| 0 Inspect and plan | Done | This document |
+| 1 Fact registry | Done | `services/requirements/facts.py` (37 facts: 16 input, 21 derived); legacy engine reads its conditions from it; 6,000 generated plans byte-identical before/after; 144 tests pass (112 + 32 new in `test_facts.py`); ruff clean |
+| 2 Decision-table format | Next | — |
+
+**Phase 1 notes.** Moved `activities`, `is_eagle`, `food_route`, `special_reasons`, `VENUES` and
+`DINING_ADJACENT` into `facts.py` (still importable from `requirements.engine`). Thresholds stayed out
+of the registry on purpose: the $200 snack limit (`snacks_ok`), the 20% gratuity limit, lead days and
+the UPD cost are policy numbers and move to rule data in Phase 2. `app/tests/policy_plans.py` is the
+seeded plan generator the Phase 5 harness reuses (all 23 rules, 36 rule/verdict pairs, 63 wording
+variants reached). Cost: about 50 µs more per evaluation (219 vs 168 µs, best of 3), because all facts
+are derived up front; acceptable, and can become lazy later if the calendar suggestion needs it.
 
 ## 1. Baseline (measured, Windows, 2026-11-08)
 
@@ -37,7 +53,12 @@ Python calculates outcomes. AI proposes updates. Humans approve changes.**
 - `academic_space` firing suppresses `food` (`if academic … elif food`).
 - `inflatable` firing suppresses `structures` (one emission, key chosen at runtime).
 
-## 3. Fact registry (Phase 1) — `services/requirements/facts.py`
+## 3. Fact registry (Phase 1, implemented) — `services/requirements/facts.py`
+
+As built: also exposes `venue_label`, `vendor_label` (text values), `funding_unknown`, and the raw
+`location`, `attendee_count`, `scale` input facts. API: `FACTS` (read-only registry), `derive(plan)`
+(read-only mapping), `unregistered(names)` (= `needs_new_fact`), `describe()` (plain data for
+validators, the review screen and AI prompts).
 
 Pure functions over validated `QuoteFacts`, each with a stable name, return type, and explicit
 unknown (`None`). Existing behaviour is preserved exactly, including where the current code treats
