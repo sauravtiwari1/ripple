@@ -18,6 +18,19 @@ def test_registry_documents_every_fact():
         assert entry["name"] and entry["returns"] and entry["description"] and entry["unknown"]
 
 
+def test_every_fact_has_a_machine_readable_type():
+    for fact in facts.FACTS.values():
+        assert fact.kind in facts.KINDS, fact.name
+        assert bool(fact.values) == (fact.kind == "enum"), fact.name
+    assert facts.FACTS["funding_source"].values == ("university", "sga", "org_account", "unknown")
+    assert facts.FACTS["funding_source"].nullable is False
+    assert facts.FACTS["venue"].nullable is True
+    assert facts.FACTS["members_only"].kind == "tribool"
+    assert facts.FACTS["food_amount"].kind == "number"
+    assert facts.FACTS["food_route"].values == ("eagle_dining", "caterer", "donated", "homemade")
+    assert {"kind", "values", "nullable"} <= set(facts.describe()[0])
+
+
 def test_derived_facts_are_read_only():
     x = derive()
     with pytest.raises(TypeError):

@@ -10,7 +10,22 @@ proposes updates. Humans approve changes.** Branch `simplify-assistant`; baselin
 |---|---|---|
 | 0 Inspect and plan | Done | This document |
 | 1 Fact registry | Done | `services/requirements/facts.py` (37 facts: 16 input, 21 derived); legacy engine reads its conditions from it; 6,000 generated plans byte-identical before/after; 144 tests pass (112 + 32 new in `test_facts.py`); ruff clean |
-| 2 Decision-table format | Next | — |
+| 2 Decision-table format | Done | `services/requirements/rule_format.py`; 5 real rules in `app/policy_data/usm/rules/` (raffle, gift, apparel, tax, register) validate and round-trip byte-for-byte; all 67,913 legacy strings for those rules match a case (pattern check); 205 tests pass (+60 `test_rule_format.py`, +1 fact test); 6,000 plans still identical; ruff clean |
+| 3 Evaluator | Next | — |
+
+**Phase 2 notes.** Facts gained machine-readable types (`kind`, `values`, `nullable`; enum values
+read from the plan schema) and one new fact, `has_sga_outside_costs` (38 facts). The format accepts
+only: conditions `always`/`all`/`any`/`not`/`is`/`in`/`>`/`>=`/`<`/`<=`/`has_activity`/`flag`;
+outcome fields listed in §4; 9 registered placeholders; 5 named money calculators; 2 flags. `is` and
+`in` are never unknown (`is: null` tests for unknown); comparisons on an unknown number are unknown, so
+a case can't match by accident. `check_rule_set(rules, external_flags)` lets migrated rules read flags
+the legacy engine still sets (`tax` needs `university_food_ok` until `food` migrates). New rule IDs
+are rejected unless a caller passes `allow_new_id=True` (for a human-created rule, never an AI one).
+
+**Existing bug found, not fixed (needs a decision after migration):** the gratuity summary formats the
+percentage with `Decimal.normalize()`, so 30% displays as "3E+1% gratuity" and 100% as "1E+2%". The
+`{gratuity_percent}` placeholder will reproduce this until equivalence is proven; the fix is then a
+one-line change in the placeholder renderer plus a test.
 
 **Phase 1 notes.** Moved `activities`, `is_eagle`, `food_route`, `special_reasons`, `VENUES` and
 `DINING_ADJACENT` into `facts.py` (still importable from `requirements.engine`). Thresholds stayed out
@@ -91,7 +106,7 @@ unknown as a default (documented per fact).
 
 ## 4. Decision-table format (Phase 2)
 
-**Authoring and storage: JSON** (one file per rule, `backend/app/policy/usm/rules/<id>.json`), validated
+**Authoring and storage: JSON** (one file per rule, `backend/app/policy_data/usm/rules/<id>.json`), validated
 by Pydantic (`extra="forbid"`). JSON rather than YAML: no new pinned dependency, the DB column is JSON,
 and the LLM returns JSON. The review UI renders rules in plain English.
 

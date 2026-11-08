@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "id": "gift",
+  "title": "Gift cards",
+  "description": "Gift cards can't be bought with university money except for IRB-approved research.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2024-06-07",
+  "order": 100,
+  "primary_source": "pcard-gift-cards",
+  "reads_fields": ["gift_card_amount", "activities", "funding_source"],
+  "applies_when": {"has_activity": "gift_cards"},
+  "cases": [
+    {
+      "label": "own account",
+      "when": {"fact": "own_account", "is": true},
+      "then": {
+        "verdict": "ASK",
+        "summary": "The university gift-card limit applies to the P-Card. Your own account may be different.",
+        "action": "Confirm with your advisor whether your own account can cover prizes.",
+        "office": "Advisor",
+        "sources": ["pcard-gift-cards", "lsi-banking"],
+        "short": "Ask your advisor how to fund prizes",
+        "task_type": "question",
+        "amount": {"calc": "gift_card_amount"}
+      }
+    },
+    {
+      "label": "university money",
+      "when": "always",
+      "then": {
+        "verdict": "NOT_WITH_FUNDS",
+        "summary": "Gift cards can't be bought on the P-Card except for IRB-approved research.",
+        "action": "Remove the gift cards or change how prizes are funded.",
+        "office": "Your treasurer and advisor",
+        "sources": ["pcard-gift-cards"],
+        "short": "Drop gift cards or fund them another way",
+        "task_type": "preparation",
+        "amount": {"calc": "gift_card_amount"},
+        "money_bucket": "not_with_funds",
+        "alternative": "Drop them, or ask your advisor whether your organization's own account can fund prizes."
+      }
+    }
+  ]
+}

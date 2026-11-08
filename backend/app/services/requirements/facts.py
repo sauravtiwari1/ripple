@@ -19,10 +19,20 @@ A rule that needs information RIPPLE doesn't collect (say, an event end time) mu
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from types import MappingProxyType
-from typing import Any
+from datetime import date
+from decimal import Decimal
+from types import MappingProxyType, NoneType
+from typing import Any, Literal, get_args, get_origin
 
-from app.schemas import QuoteFacts
+from app.schemas import FoodSource, QuoteFacts
+
+# What a fact holds, for the rule validator:
+#   bool     True/False, never unknown          tribool  True/False/None
+#   enum     one of `values`, or None if nullable
+#   number   Decimal/int, or None if nullable   (the only kind `>` `>=` `<` `<=` accept)
+#   text     a string, or None if nullable      set      activities (read with has_activity)
+#   list     a list of strings; usable only as text in placeholders, never in conditions
+KINDS = ("bool", "tribool", "enum", "number", "text", "set", "list")
 
 # Display names for venue types, used in rule text.
 VENUES = {
@@ -88,23 +98,51 @@ class Fact:
     description: str
     unknown: str
     derive: Callable[[QuoteFacts, Mapping[str, Any]], Any]
+    kind: str
+    values: tuple[str, ...] = ()
+    nullable: bool = False
 
 
 _REGISTRY: list[Fact] = []
+# Kinds of derived facts, read from their documented return type.
+_KIND_OF_RETURN = {"bool": "bool", "str": "text", "list[str]": "list", "frozenset[str]": "set"}
 
 
-def _fact(name: str, returns: str, description: str, unknown: str):
+def _fact(name: str, returns: str, description: str, unknown: str, **typed):
     def register(fn: Callable[[QuoteFacts, Mapping[str, Any]], Any]):
-        _REGISTRY.append(Fact(name, returns, description, unknown, fn))
+        kind = typed.pop("kind", None) or _KIND_OF_RETURN[returns]
+        _REGISTRY.append(Fact(name, returns, description, unknown, fn, kind, **typed))
         return fn
 
     return register
 
 
+def _input_type(name: str) -> dict:
+    """Kind, allowed values and nullability of a plan field, read from QuoteFacts itself."""
+    annotation = QuoteFacts.model_fields[name].annotation
+    args = get_args(annotation)
+    nullable = NoneType in args
+    inner = [a for a in args if a is not NoneType] if args else [annotation]
+    if get_origin(annotation) is Literal:
+        return {"kind": "enum", "values": tuple(args), "nullable": False}
+    if len(inner) == 1 and get_origin(inner[0]) is Literal:
+        return {"kind": "enum", "values": tuple(get_args(inner[0])), "nullable": nullable}
+    kind = {bool: "tribool" if nullable else "bool", Decimal: "number", int: "number",
+            str: "text", date: "text"}[inner[0]]  # fmt: skip
+    return {"kind": kind, "values": (), "nullable": nullable}
+
+
 def _field(name: str, returns: str, description: str):
     """An input fact: the validated plan field, unchanged. None means the officer didn't say."""
     _REGISTRY.append(
-        Fact(name, returns, description, "None: not stated", lambda f, _x: getattr(f, name))
+        Fact(
+            name,
+            returns,
+            description,
+            "None: not stated",
+            lambda f, _x: getattr(f, name),
+            **_input_type(name),
+        )
     )
 
 
@@ -207,6 +245,9 @@ def _academic_space(f, x):
     "'eagle_dining'|'caterer'|'donated'|'homemade'|None",
     "Where the food comes from: stated source, else implied by the vendor; only when food is planned",
     "None: no food, or food with no stated source and no vendor",
+    kind="enum",
+    values=get_args(FoodSource),
+    nullable=True,
 )
 def _food_route(f, x):
     return food_route(f) if "food" in x["activities"] else None
@@ -308,6 +349,16 @@ def _sga_outside_costs(f, x):
 
 
 @_fact(
+    "has_sga_outside_costs",
+    "bool",
+    "At least one cost SGA won't pay up front applies",
+    "See sga_outside_costs",
+)
+def _has_sga_outside_costs(f, x):
+    return bool(x["sga_outside_costs"])
+
+
+@_fact(
     "academic_problems",
     "list[str]",
     "What an academic building doesn't allow from this plan: food or drink, amplified sound",
@@ -338,9 +389,17 @@ def unregistered(names: Iterable[str]) -> list[str]:
     return sorted({name for name in names if name not in FACTS})
 
 
-def describe() -> list[dict[str, str]]:
+def describe() -> list[dict[str, Any]]:
     """The registry as plain data, for validators, the review screen and AI prompts."""
     return [
-        {"name": f.name, "returns": f.returns, "description": f.description, "unknown": f.unknown}
+        {
+            "name": f.name,
+            "kind": f.kind,
+            "values": list(f.values),
+            "nullable": f.nullable,
+            "returns": f.returns,
+            "description": f.description,
+            "unknown": f.unknown,
+        }
         for f in _REGISTRY
     ]

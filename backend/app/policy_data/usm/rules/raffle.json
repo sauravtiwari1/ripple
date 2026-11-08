@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "raffle",
+  "title": "Raffles and drawings",
+  "description": "LSI bans raffles and lotteries on campus.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2026-05-13",
+  "order": 110,
+  "primary_source": "ppm-raffles",
+  "reads_fields": ["activities"],
+  "applies_when": {
+    "all": [
+      {"has_activity": "raffle"},
+      {"fact": "on_campus", "is": true}
+    ]
+  },
+  "cases": [
+    {
+      "label": "raffle on campus",
+      "when": "always",
+      "then": {
+        "verdict": "NOT_ALLOWED",
+        "summary": "LSI's manual bans raffles, lotteries, and anything similar on campus, including the words themselves.",
+        "action": "Take the raffle out of the plan.",
+        "office": "Leadership & Student Involvement",
+        "sources": ["ppm-raffles"],
+        "short": "Raffles aren't allowed on campus",
+        "alternative": "Ask LSI how you can give out prizes. Anything that works like a raffle or a lottery is banned too."
+      }
+    }
+  ]
+}

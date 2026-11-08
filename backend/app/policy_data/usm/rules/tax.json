@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "id": "tax",
+  "title": "Remove quoted sales tax",
+  "description": "USM is tax-exempt; quoted sales tax on university purchases should be removed.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2025-09-07",
+  "order": 80,
+  "primary_source": "food-form-tax",
+  "reads_fields": ["sales_tax"],
+  "applies_when": {
+    "all": [
+      {"fact": "sales_tax", ">": 0},
+      {"fact": "university_money", "is": true},
+      {
+        "any": [
+          {"all": [{"flag": "university_food_ok"}, {"fact": "quote_food", "is": true}]},
+          {"fact": "staff_shirts", "is": true}
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "label": "tax on a university purchase",
+      "when": "always",
+      "then": {
+        "verdict": "ACTION",
+        "summary": "The quote includes ${sales_tax} sales tax. USM is tax-exempt.",
+        "action": "Send {vendor} USM's tax-exemption certificate and ask for a revised quote.",
+        "office": "Your treasurer (with the vendor)",
+        "sources": ["food-form-tax"],
+        "short": "Ask the vendor to remove sales tax",
+        "task_type": "preparation",
+        "amount": {"calc": "sales_tax"},
+        "money_bucket": "avoidable"
+      }
+    }
+  ]
+}

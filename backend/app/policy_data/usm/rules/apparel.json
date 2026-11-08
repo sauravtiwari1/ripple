@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "id": "apparel",
+  "title": "Event shirts",
+  "description": "University money buys only identification apparel that is returned after the event.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2024-06-07",
+  "order": 90,
+  "primary_source": "pcard-apparel",
+  "reads_fields": ["apparel_amount", "activities", "funding_source"],
+  "applies_when": {
+    "any": [
+      {"has_activity": "giveaway_apparel"},
+      {"has_activity": "apparel"}
+    ]
+  },
+  "cases": [
+    {
+      "label": "own account",
+      "when": {"fact": "own_account", "is": true},
+      "then": {
+        "verdict": "ASK",
+        "summary": "University apparel rules cover university funds. Your own account may be different.",
+        "action": "Confirm with your advisor what applies to shirts paid from your own account.",
+        "office": "Advisor",
+        "sources": ["pcard-apparel", "lsi-banking"],
+        "short": "Ask your advisor how to fund shirts",
+        "task_type": "question",
+        "amount": {"calc": "apparel_amount"}
+      }
+    },
+    {
+      "label": "giveaway shirts on university money",
+      "when": {"has_activity": "giveaway_apparel"},
+      "then": {
+        "verdict": "NOT_WITH_FUNDS",
+        "summary": "Giveaway shirts don't meet the university apparel rules: clothing bought with university funds must be worn for identification and returned after the event.",
+        "action": "Decide how to handle the shirts before ordering.",
+        "office": "Your treasurer and advisor",
+        "sources": ["pcard-apparel"],
+        "short": "Pay for the shirts another way",
+        "task_type": "preparation",
+        "amount": {"calc": "apparel_amount"},
+        "money_bucket": "not_with_funds",
+        "alternative": "Pay from your organization's own account, or make them staff/volunteer shirts collected after the event. Confirm with your advisor."
+      }
+    },
+    {
+      "label": "staff or volunteer shirts",
+      "when": "always",
+      "then": {
+        "verdict": "ACTION",
+        "summary": "Staff or volunteer shirts can qualify if they show the event name, are worn for identification, and are collected and inventoried after the event.",
+        "action": "Get the Apparel Purchase Form approved before ordering.",
+        "office": "Procurement (P-Card Administrator)",
+        "sources": ["pcard-apparel"],
+        "short": "Get the Apparel Purchase Form approved",
+        "task_type": "official",
+        "amount": {"calc": "apparel_amount"},
+        "money_bucket": "needs_approval"
+      }
+    }
+  ]
+}
