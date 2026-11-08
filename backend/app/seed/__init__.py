@@ -16,12 +16,12 @@ from app.models import (
     Guidance,
     Membership,
     Organization,
-    PolicyRule,
     PolicySource,
     User,
 )
 from app.schemas import QuoteFacts
-from app.services.requirements.engine import CITATIONS, RULES
+from app.services.policy import rule_store
+from app.services.requirements.engine import CITATIONS, file_rules
 
 # "Today" in the demo: the pitch is on Monday, Nov 9 2026.
 SCENARIO_DATE = date.fromisoformat(os.getenv("SCENARIO_DATE", "2026-11-09"))
@@ -29,31 +29,6 @@ SCENARIO_DATE = date.fromisoformat(os.getenv("SCENARIO_DATE", "2026-11-09"))
 HERO_DATE = SCENARIO_DATE + timedelta(days=23)
 SAMPLES = ROOT.parent / "sample_data"
 EVENT_NAME = "Fall Fest Carnival"
-RULE_SOURCES = {
-    "funding": "lsi-banking",
-    "register": "ppm-special-event",
-    "org_registration": "lsi-org-registered",
-    "food": "catering-policy",
-    "gratuity": "food-form-gratuity",
-    "tax": "food-form-tax",
-    "apparel": "pcard-apparel",
-    "gift": "pcard-gift-cards",
-    "inflatable": "lawn-inflatables",
-    "structures": "staked-items",
-    "contract": "contract-review",
-    "performer": "purchasing-101-contractors",
-    "sound": "ppm-noise",
-    "printing": "pcard-printing",
-    "police": "ppm-upd-money",
-    "academic_space": "ppm-academic-space",
-    "raffle": "ppm-raffles",
-    "movie": "ppm-movies",
-    "bake_sale": "snack-bake-sales",
-    "advertising": "ppm-advertising",
-    "sga_funding": "sof-apply",
-    "sga_reimburse": "sof-reimburse",
-    "sga_closeout": "sof-closeout",
-}
 # The demo starts as a new event with only the caterer's quote attached; the officer's
 # first message describes the plan and names it. This is that plan in fact form, for tests
 # that start from a described event. A vendor quote never supplies these.
@@ -163,38 +138,43 @@ def schema_is_current():
     return "office" in {c["name"] for c in tables.get_columns("workflow_tasks")}
 
 
-def rule_definition(key):
-    title, fields = RULES[key]
-    return {
-        "institution": "University of Southern Mississippi",
-        "title": title,
-        "reads_facts": fields,
-        "evaluator": f"requirements.engine: {key}",
-        "evidence_level": 1,
-    }
+def upgrade_policy_tables():
+    """Before rule versioning, policy_rules held one row per rule ID mirroring code. Drop only that
+    table (nothing references it) so it is rebuilt with versions; events and knowledge stay."""
+    tables = inspect(engine)
+    if tables.has_table("policy_rules") and "rule_id" not in {
+        c["name"] for c in tables.get_columns("policy_rules")
+    }:
+        with engine.begin() as conn:
+            conn.exec_driver_sql("DROP TABLE policy_rules")
 
 
-def sync_sources(db):
-    """Citations and rules live in code; make the database match without touching event data."""
+def sync_policy(db):
+    """Make cited sources match code and add any version-controlled rule versions the database
+    doesn't have yet. Never touches event data or rule versions already stored."""
     for id, (name, version, url, passage) in CITATIONS.items():
         row = db.get(PolicySource, id) or PolicySource(id=id)
         row.name, row.version, row.source_url, row.passage = name, version, url, passage
         row.review_status = "PUBLISHED" if url else "LINK_PENDING"
         db.add(row)
     db.flush()
-    for key, source in RULE_SOURCES.items():
-        rule = db.get(PolicyRule, key)
-        if rule is None:
-            db.add(PolicyRule(id=key, source_id=source, definition=rule_definition(key)))
-        else:
-            rule.source_id = source
-            rule.definition = rule_definition(key)
+    rule_store.seed_from_files(db, file_rules())
+
+
+def initialize_policy():
+    """Schema plus policy records only (no demo users or events); used outside development."""
+    upgrade_policy_tables()
+    Base.metadata.create_all(engine)
+    with SessionLocal() as db:
+        sync_policy(db)
+        db.commit()
 
 
 def initialize():
     if not schema_is_current():
         # Local synthetic demo data only: rebuild rather than migrate an outdated schema.
         Base.metadata.drop_all(engine)
+    upgrade_policy_tables()
     Base.metadata.create_all(engine)
     SAMPLES.mkdir(exist_ok=True)
     for name, poison, receipt in [
@@ -205,8 +185,8 @@ def initialize():
         pdf(SAMPLES / name, poison, receipt)
     with SessionLocal() as db:
         if db.get(User, "rha-treasurer"):
-            # Existing data: keep events and knowledge, but bring cited sources up to date.
-            sync_sources(db)
+            # Existing data: keep events and knowledge, but bring policy records up to date.
+            sync_policy(db)
             db.commit()
             return
         for id, name in [
@@ -220,20 +200,7 @@ def initialize():
         db.flush()
         for id, (_, org, role) in DEMO_USERS.items():
             db.add(Membership(user_id=id, org_id=org, role=role))
-        for id, (name, version, url, passage) in CITATIONS.items():
-            db.add(
-                PolicySource(
-                    id=id,
-                    name=name,
-                    version=version,
-                    source_url=url,
-                    passage=passage,
-                    review_status="PUBLISHED" if url else "LINK_PENDING",
-                )
-            )
-        db.flush()
-        for key in RULES:
-            db.add(PolicyRule(id=key, source_id=RULE_SOURCES[key], definition=rule_definition(key)))
+        sync_policy(db)
         template = EventTemplate(
             org_id="rha",
             name=EVENT_NAME,

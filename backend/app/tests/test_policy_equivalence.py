@@ -10,7 +10,8 @@ digest in the same commit and say why.
 import hashlib
 import json
 
-from app.services.requirements.engine import RULES, evaluate_plan, table_rules
+from app.services.policy import rule_store
+from app.services.requirements.engine import RULES, evaluate_plan, file_rules
 from app.tests.policy_plans import generate
 
 GOLDEN_DIGEST = "43044a831374e70a618e1fd087ec2195486e6a570942f36a73d0a8cf11c3e11d"
@@ -27,10 +28,12 @@ def digest() -> str:
 
 
 def test_every_rule_is_served_from_decision_tables():
-    assert {r.id for r in table_rules()} == set(RULES)
-    assert all(r.status == "active" for r in table_rules())
-    for rule in table_rules():
+    assert {r.id for r in file_rules()} == set(RULES)
+    assert all(r.status == "active" for r in file_rules())
+    for rule in file_rules():
         assert (rule.title, rule.reads_fields) == (RULES[rule.id][0], RULES[rule.id][1])
+    # Evaluation reads the seeded rule store, which holds exactly the version-controlled files.
+    assert rule_store.current_rules() == file_rules()
 
 
 def test_output_matches_the_original_engine_on_6000_plans():

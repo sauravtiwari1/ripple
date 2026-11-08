@@ -4,7 +4,7 @@ import zipfile
 
 import pymupdf as fitz
 from pypdf import PdfReader
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.db import SessionLocal
 from app.models import Membership
@@ -740,20 +740,33 @@ def test_rename_and_assistant_naming(client):
 
 
 def test_existing_data_picks_up_new_sources_without_losing_events(client):
-    from app.models import EventInstance, PolicyRule, PolicySource
+    from app.db import engine
+    from app.models import EventInstance, PolicyChange, PolicyRule, PolicySource
     from app.seed import initialize
 
-    # A database created before the PolicyStat source existed.
+    # A database from before rule versioning: policy_rules had one row per rule ID, and the
+    # PolicyStat source didn't exist yet.
     with SessionLocal() as db:
-        db.get(PolicyRule, "inflatable").source_id = "staked-items"
-        db.flush()
+        db.execute(delete(PolicyChange))
+        db.execute(delete(PolicyRule))
         db.delete(db.get(PolicySource, "lawn-inflatables"))
         db.commit()
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DROP TABLE policy_changes")
+        conn.exec_driver_sql("DROP TABLE policy_rules")
+        conn.exec_driver_sql(
+            "CREATE TABLE policy_rules (id VARCHAR PRIMARY KEY, source_id VARCHAR "
+            "REFERENCES policy_sources(id), definition JSON)"
+        )
+        conn.exec_driver_sql("INSERT INTO policy_rules VALUES ('inflatable', 'staked-items', '{}')")
     initialize()
     with SessionLocal() as db:
         source = db.get(PolicySource, "lawn-inflatables")
         assert source.source_url == "https://usm.policystat.com/policy/16419411/latest"
         assert source.review_status == "PUBLISHED"
-        assert db.get(PolicyRule, "inflatable").source_id == "lawn-inflatables"
+        rules = list(db.scalars(select(PolicyRule)))
+        assert len(rules) == 23 and {r.status for r in rules} == {"active"}
+        inflatable = next(r for r in rules if r.rule_id == "inflatable")
+        assert (inflatable.version, inflatable.source_id) == (1, "lawn-inflatables")
         assert db.get(EventInstance, 1).name == "Fall Fest Carnival"
     assert any(s["id"] == "lawn-inflatables" for s in view(client)["sources"])

@@ -49,6 +49,13 @@ def describe_hero_event():
         db.commit()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def seeded_database():
+    """Evaluation reads rule versions from the database, so seed it once before any test runs."""
+    Base.metadata.drop_all(engine)
+    initialize()
+
+
 @pytest.fixture
 def client():
     Base.metadata.drop_all(engine)

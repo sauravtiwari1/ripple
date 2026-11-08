@@ -14,7 +14,33 @@ proposes updates. Humans approve changes.** Branch `simplify-assistant`; baselin
 | 3 Evaluator | Done | `services/requirements/evaluator.py` + `calculators.py`; legacy output steps split into `apply_office_answers()` / `apply_deadlines()` shared by both engines; the 5 JSON rules match the legacy engine on all 6,000 plans (30,000 rule results, every field, presence and order); 243 tests pass (+38 `test_evaluator.py`); 6,000-plan snapshot still identical; ruff clean |
 | 4 Output layer | Done | `services/requirements/outputs.py` holds every post-rule calculation (office answers, calendar/business/after-event deadlines, feasibility, offices, Decimal money buckets), moved byte-for-byte; `finish()` is the single entry used by both engines; `evaluator.evaluate_plan_from_rules()` is the full rule-driven pipeline in `evaluate_plan()`'s shape; 275 tests pass (+32 `test_outputs.py`); 6,000 plans identical; ruff clean |
 | 5 Migration | Done | All 23 rules are JSON decision tables (44 cases); each rule alone and all together matched the legacy engine on every field of 6,000 plans; the harness caught 3 planted bugs; legacy Python rules removed (`engine.py` 1,366 → ~525 lines); `test_policy_equivalence.py` pins the legacy output digest; 280 backend tests pass; all 14 Playwright browser tests (full 7-step demo, offline, accessibility, roles) pass against the new engine |
-| 6 Storage and versioning | Next | — |
+| 6 Storage and versioning | Done | `policy_rules` holds one row per rule version (status, effective date, approval metadata, cited source versions, checksum, previous-version link); new append-only `policy_changes`; `services/policy/rule_store.py` owns every change (draft → approve → activate, reject, retire, audited rollback) and validates the active set on every date it can govern; evaluation reads active, in-effect versions from the database; seeded from the JSON files; old demo databases migrate in place (events kept); 313 backend tests pass (+33 `test_rule_store.py`), golden digest unchanged; 14/14 Playwright tests pass; ruff clean |
+| 7 Admin review UI | Next | — |
+
+**Phase 6 notes.** Lifecycle: `draft --approve--> approved --activate--> active --> retired`
+(`draft --reject--> rejected`). A version's content never changes once stored (SHA-256 checksum,
+verified on load; a tampered row stops loading). Only `active` versions run, and only from their
+`effective_from` (`evaluator.active_rules` picks the newest in-effect version per ID), so an approved
+version never runs until activated and an activated future-dated one waits for its date while the
+current one keeps governing. Activating a version retires active versions of the same rule dated on
+or after it; earlier versions keep governing earlier dates (evaluation "as of" any date stays
+correct). Rollback re-activates a previously active version and retires every active version after
+it, recording actor and reason. Every transition is refused unless the active set is valid **on each
+date it can govern** (unique order; every flag set by an earlier rule in effect that day). That check
+found a real date bug in the Phase 5 data: `gratuity` and `tax` (Food Purchase Form, 2025-09-07)
+read `university_food_ok`, which only `food` (2026-08-01) sets, so between those dates they ran with
+nobody setting the flag; both now take effect 2026-08-01 (no output change: every evaluation date is
+on or after 2026-11-03; golden digest unchanged). Approval, rejection, activation, retirement and
+rollback refuse empty, `policy_data` (seed) and `ai:` actors; AI drafts must use an `ai:` actor and
+humans can't. Approval is refused if any cited source's version changed since the draft was written.
+Seeding inserts file versions the database lacks and never alters stored ones: a file whose content
+or effective date changed under the same version number stops the seed with "needs a new version
+number". Evaluation cache: one small query per evaluation on the active rows' IDs, dates and
+checksums (≈0.75 ms; 1.26 ms total vs 0.5 ms with rules passed in); the calendar loop loads rules once.
+Outside development, startup now seeds policy records too (evaluation needs them). The demo reset also
+clears policy history and reseeds. `/api/policies` lists every version with its state on the demo's
+"today" (`in_effect`, `scheduled`, `superseded`, or the stored status). Open for Phase 7: who may
+approve (R7), and whether approver must differ from drafter (not enforced in the store).
 
 **Phase 5 notes.** Migration used a per-rule switch inside `evaluate_plan` (commit `d432326` keeps
 it with the legacy code for reference): switched rules came from the tables while legacy code still
@@ -25,7 +51,7 @@ tasks, office answers, Eagle Hub and the UI). Effective dates come from each sou
 are on or before the earliest "today" used anywhere (2026-11-03). Speed: 506 µs per evaluation vs
 172 µs for the original Python (best of 3, 6,000 plans), after switching condition dispatch from an
 `isinstance` chain to a table; the calendar suggestion evaluates at most ~15 dates (~8 ms).
-`policy_rules.definition` in the seed still describes the Python evaluator; Phase 6 replaces it with
+`policy_rules.definition` in the seed still described the Python evaluator; Phase 6 replaced it with
 the stored rule versions.
 
 **Phase 4 notes.** Downstream modules (`assistant/package.py`, `workflow/engine.py`,
@@ -233,6 +259,9 @@ never edited to make the new engine pass. The 112 existing tests run against bot
 `definition` (validated JSON), `source_versions`, `created_by`, `approved_by`, `approved_at`,
 `previous_version_id`, `origin` (seed/manual/ai). New `policy_changes` history table (actor, action,
 rule version, note, time), because `audit_events.org_id` is NOT NULL and policy is campus-wide.
+*As built:* also `checksum`, `approval_note`, `activated_at`, `retired_at`, and a `rejected` status;
+the reference column is `previous_id`. Instead of rebuilding the whole demo DB, an old-shape
+`policy_rules` (nothing references it) is dropped and rebuilt alone, so events and knowledge survive.
 Phase 8 adds `policy_source_versions` (source_id, fetched_at, fingerprint, text, status). The demo DB is
 rebuilt via `schema_is_current()` (synthetic data only); Alembic remains a later enhancement.
 

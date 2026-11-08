@@ -1,8 +1,9 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy import (
     JSON,
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
     String,
@@ -57,10 +58,51 @@ class PolicySource(Base):
 
 
 class PolicyRule(Base):
+    """One version of one decision-table rule (services/policy/rule_store.py owns every change).
+
+    `definition` is the rule's authoring JSON without its lifecycle keys; `version`, `status` and
+    `effective_from` live in columns. Versions are immutable once stored: a change is a new version.
+    Only `active` versions whose `effective_from` has arrived are evaluated."""
+
     __tablename__ = "policy_rules"
-    id: Mapped[str] = mapped_column(String, primary_key=True)
+    __table_args__ = (UniqueConstraint("rule_id", "version"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    rule_id: Mapped[str] = mapped_column(String, index=True)
+    version: Mapped[int]
+    status: Mapped[str] = mapped_column(index=True)
+    effective_from: Mapped[date] = mapped_column(Date)
     source_id: Mapped[str] = mapped_column(ForeignKey("policy_sources.id"))
     definition: Mapped[dict] = mapped_column(JSON)
+    checksum: Mapped[str]
+    # Version of every cited source when this rule version was written: {source_id: version}.
+    source_versions: Mapped[dict] = mapped_column(JSON, default=dict)
+    previous_id: Mapped[int | None] = mapped_column(ForeignKey("policy_rules.id"))
+    origin: Mapped[str]  # seed | manual | ai
+    created_by: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(default=now)
+    approved_by: Mapped[str | None] = mapped_column(default=None)
+    approved_at: Mapped[datetime | None] = mapped_column(default=None)
+    approval_note: Mapped[str | None] = mapped_column(default=None)
+    activated_at: Mapped[datetime | None] = mapped_column(default=None)
+    retired_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class PolicyChange(Base):
+    """Append-only history of every rule-version change. Policy is campus-wide, so this is
+    separate from the org-scoped audit_events."""
+
+    __tablename__ = "policy_changes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    rule_version_id: Mapped[int] = mapped_column(ForeignKey("policy_rules.id"), index=True)
+    rule_id: Mapped[str] = mapped_column(String, index=True)
+    version: Mapped[int]
+    action: Mapped[str]
+    from_status: Mapped[str | None]
+    to_status: Mapped[str]
+    actor: Mapped[str]
+    note: Mapped[str | None]
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(default=now)
 
 
 class EventTemplate(Base):

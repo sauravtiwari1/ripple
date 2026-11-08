@@ -18,14 +18,15 @@ Stack: FastAPI + SQLAlchemy + SQLite backend, Vite + React 19 + TypeScript front
 - Frontend (127.0.0.1:3000), from `frontend/`: `npm ci` once, then `npm run dev` (proxies `/api` to :8000).
   Use `127.0.0.1`, not `localhost` (session cookies are host-specific). `scripts/*.sh` are macOS/Linux only.
 - Offline/pitch: set `RIPPLE_OFFLINE=1` (no LLM, no calendar download; the saved calendar copy is still read).
-- Backend tests: `python -m pytest app/tests -q` from `backend/` with the venv's python (112 tests). Lint:
+- Backend tests: `python -m pytest app/tests -q` from `backend/` with the venv's python (313 tests). Lint:
   `python -m ruff check app` (ruff is not in requirements.txt; `pip install ruff` first).
 - Frontend checks: `npm run typecheck`, `npm run lint`, `npm run build`; browser tests `npm run test:e2e`
   (resets the demo database; never run during a presentation).
 
 ## Non-negotiable invariants
 1. Verdicts, dates, amounts and citations come only from deterministic code: validated decision tables
-   (`backend/app/policy_data/usm/rules/*.json`) run by `services/requirements/evaluator.py` over facts from
+   (versions in `policy_rules`, seeded from `backend/app/policy_data/usm/rules/*.json`; only `active`
+   versions on or after `effective_from` run) run by `services/requirements/evaluator.py` over facts from
    `facts.py`, then the Python output layer (`outputs.py`, `calculators.py`). An LLM may only fill
    `PlanDraft`-style facts or reword text; it must never add a rule, office, date, number or amount, and
    student evaluations never call an LLM. Never use eval/exec or format strings on rule data.
@@ -47,16 +48,22 @@ Stack: FastAPI + SQLAlchemy + SQLite backend, Vite + React 19 + TypeScript front
 9. RIPPLE never submits anything to Eagle Hub, SOARFIN or any office; it only prepares answers and drafts.
 
 ## Conventions
-- Policy change: edit the rule's JSON in `app/policy_data/usm/rules/` (format and allowed operators,
-  facts, placeholders, calculators: `services/requirements/rule_format.py`; plan: `docs/POLICY-ENGINE-PLAN.md`).
+- Policy change: a new rule version. In the database, only through `services/policy/rule_store.py`
+  (draft → human approve → activate; rollback/retire need a reason; every change lands in
+  `policy_changes`); never write `policy_rules` directly. In the seed files
+  (`app/policy_data/usm/rules/`), bump `version` with any content or `effective_from` change (the seed
+  refuses otherwise). Format, operators, facts, placeholders, calculators:
+  `services/requirements/rule_format.py`; plan: `docs/POLICY-ENGINE-PLAN.md`.
   A new kind of input needs a new fact in `facts.py` (rules may only read registered facts). Citations and
   the stable rule-ID catalog (`CITATIONS`, `RULES`) are in `services/requirements/engine.py`; never rename
   a rule ID. `test_policy_equivalence.py` pins outputs on 6,000 plans: an intended change updates its
-  digest in the same commit with the reason. Tests: `test_engine.py`, `test_evaluator.py`, `test_rule_format.py`.
+  digest in the same commit with the reason. Tests: `test_engine.py`, `test_evaluator.py`,
+  `test_rule_format.py`, `test_rule_store.py`.
 - API routes: `backend/app/main.py`, using `identity`, `event_access`/`document_access`; request models in
   `app/schemas/__init__.py`, response models in `app/schemas/responses.py`; tests in `test_api.py`,
   `test_security_audit.py`, `test_assistant.py`, `test_calendar.py`.
-- New tables: `app/models/__init__.py` (no migrations yet; demo DB is recreated by `app.seed`/reset).
+- New tables: `app/models/__init__.py` (no migrations yet; demo DB is recreated by `app.seed`/reset;
+  `seed.upgrade_policy_tables()` rebuilds only an old-shape `policy_rules`).
 - Every backend change adds or adjusts pytest tests; keep the Playwright demo tests (`frontend/tests/`) passing.
 - UI: components in `frontend/components/` (`assistant.tsx`, `eagle-hub.tsx`, `workflow-graph.tsx`, ...),
   main workspace in `frontend/app/page.tsx`, API types and the `api()` helper in `frontend/components/types.ts`,

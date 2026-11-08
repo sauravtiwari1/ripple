@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from sqlalchemy import and_, delete, or_, select, update
 
 from app.auth import COOKIE, digest, document_access, event_access, identity, issue, member
-from app.db import DATA, Base, engine, get_db
+from app.db import DATA, get_db
 from app.models import (
     AuditEvent,
     Document,
@@ -24,6 +24,7 @@ from app.models import (
     Guidance,
     Membership,
     Organization,
+    PolicyChange,
     PolicyRule,
     PolicySource,
     Session,
@@ -50,13 +51,14 @@ from app.schemas.responses import (
     MeResponse,
     TaskResponse,
 )
-from app.seed import DEMO_USERS, SAMPLES, SCENARIO_DATE, initialize
+from app.seed import DEMO_USERS, SAMPLES, SCENARIO_DATE, initialize, initialize_policy
 from app.services import calendar as campus_calendar
 from app.services.assistant import llm
 from app.services.assistant.package import apply_wording, build_package
 from app.services.assistant.parser import local_parse, merge
 from app.services.documents.packet import compile_packet
 from app.services.extraction.parser import extract_pdf
+from app.services.policy import rule_store
 from app.services.policy.engine import evaluate
 from app.services.requirements.engine import LEVELS, RULES, applicable, evaluate_plan, joined
 from app.services.security.documents import MAX_UPLOAD, inspect_pdf, safe_filename, validate_pdf
@@ -70,7 +72,8 @@ async def lifespan(app):
     if ENV == "development":
         initialize()
     else:
-        Base.metadata.create_all(engine)
+        # Policy records (sources, rule versions) are needed to evaluate; demo data is not.
+        initialize_policy()
     # Eagle Hub's public calendar: refreshed on start if a day old, then daily at a set time.
     refresher = (
         asyncio.create_task(campus_calendar.keep_fresh())
@@ -234,9 +237,12 @@ def calendar_heads_up(db, event, plan, analysis):
         else None
     )
     guidance = visible_guidance(db, event.org_id)
+    rules = rule_store.current_rules(db)  # once for every candidate date
 
     def date_works(day):
-        check = evaluate_plan(plan.model_copy(update={"event_date": day}), SCENARIO_DATE, guidance)
+        check = evaluate_plan(
+            plan.model_copy(update={"event_date": day}), SCENARIO_DATE, guidance, rules
+        )
         return check["feasibility"]["status"] != "NOT_FEASIBLE_AS_PLANNED" and not any(
             r["late"] for r in check["requirements"]
         )
@@ -383,9 +389,15 @@ def organization(org_id: str, user=Depends(identity), db=Depends(get_db)):
 
 @app.get("/api/policies")
 def policies(user=Depends(identity), db=Depends(get_db)):
+    """Cited sources and every stored rule version, with its state on the demo's "today"."""
+    current = {r.id for r in rule_store.in_effect(db, SCENARIO_DATE).values()}
     return {
+        "today": SCENARIO_DATE.isoformat(),
         "sources": sources(db),
-        "rules": [dump(r) for r in db.scalars(select(PolicyRule))],
+        "rules": [
+            {**dump(r), "state": rule_store.state(r, current, SCENARIO_DATE)}
+            for r in db.scalars(select(PolicyRule).order_by(PolicyRule.rule_id, PolicyRule.version))
+        ],
     }
 
 
@@ -1231,6 +1243,7 @@ def reset(user=Depends(identity), db=Depends(get_db)):
     db.execute(delete(Membership))
     db.execute(delete(Session))
     db.execute(delete(User))
+    db.execute(delete(PolicyChange))
     db.execute(delete(PolicyRule))
     db.execute(delete(PolicySource))
     db.execute(delete(Organization))

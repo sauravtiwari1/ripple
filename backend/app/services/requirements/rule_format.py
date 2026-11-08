@@ -52,7 +52,9 @@ from app.schemas import Activity, FoodSource, QuoteFacts
 from app.services.requirements import facts as registry
 
 SCHEMA_VERSION = 1
-STATUSES = ("draft", "approved", "active", "retired")
+# Lifecycle of a stored rule version (services/policy/rule_store.py). Only `active` versions whose
+# effective date has arrived are evaluated; `rejected` drafts are kept for the record.
+STATUSES = ("draft", "approved", "active", "retired", "rejected")
 # ANSWERED is not here on purpose: only a verified office answer (Python) can produce it.
 VERDICTS = ("ACTION", "ASK", "NOT_WITH_FUNDS", "NOT_ALLOWED", "INFO")
 TASK_TYPES = ("official", "preparation", "question")
@@ -317,7 +319,7 @@ class Rule(_Strict):
     title: str = Field(min_length=1, max_length=120)
     description: str | None = None
     version: int = Field(ge=1)
-    status: Literal["draft", "approved", "active", "retired"]
+    status: Literal[STATUSES]  # type: ignore[valid-type]
     effective_from: date
     order: int = Field(ge=1, le=10_000)
     primary_source: str
@@ -390,6 +392,12 @@ def _entries(value: list) -> list[str]:
     return [part if isinstance(part, str) else part.item for part in value]
 
 
+def cited_sources(rule: Rule) -> list[str]:
+    """Every source ID a rule can cite (primary first, then case sources), without repeats."""
+    ids = [rule.primary_source] + [s for case in rule.cases for s in _entries(case.then.sources)]
+    return list(dict.fromkeys(ids))
+
+
 def _value_ok(fact: registry.Fact, value: Scalar) -> bool:
     if value is None:
         return fact.nullable
@@ -444,7 +452,7 @@ def _check_text(where: str, text: str) -> list[str]:
 
 
 def _default_context() -> dict:
-    # Imported lazily: the legacy engine module owns these lists until Phase 6 moves them.
+    # Imported lazily: engine.py owns the citation list and the stable rule-ID catalog.
     from app.services.requirements.engine import CITATIONS, RULES
 
     return {"sources": set(CITATIONS), "rule_ids": set(RULES)}

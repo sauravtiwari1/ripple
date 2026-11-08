@@ -8,11 +8,13 @@ USM source (evidence level 1) or by a recorded answer from an office (level 2+).
 When neither exists, the verdict is ASK: RIPPLE never guesses a policy outcome.
 """
 
+from collections.abc import Iterable
 from datetime import date
 from functools import cache
 from pathlib import Path
 
 from app.schemas import QuoteFacts
+from app.services.policy import rule_store
 from app.services.requirements import rule_format as rf
 from app.services.requirements.calculators import joined, money  # noqa: F401  (re-exported)
 from app.services.requirements.evaluator import evaluate_plan_from_rules
@@ -505,21 +507,30 @@ RULES = {
 }
 
 
-# The rules themselves are data: one validated JSON decision table per rule ID.
+# The rules themselves are data: one validated JSON decision table per rule ID, version-controlled
+# here and seeded into the rule store (policy_rules), which is what evaluation reads.
 RULES_DIR = Path(__file__).resolve().parents[2] / "policy_data" / "usm" / "rules"
 
 
 @cache
-def table_rules() -> tuple[rf.Rule, ...]:
-    """Every decision-table rule file, validated once per process."""
+def file_rules() -> tuple[rf.Rule, ...]:
+    """The version-controlled rule files (the rule store's seed), validated once per process."""
     return tuple(rf.load_rule_files(RULES_DIR))
 
 
-def evaluate_plan(f: QuoteFacts, today: date, guidance: list[dict] | None = None) -> dict:
+def evaluate_plan(
+    f: QuoteFacts,
+    today: date,
+    guidance: list[dict] | None = None,
+    rules: Iterable[rf.Rule] | None = None,
+) -> dict:
     """Plan -> requirements, feasibility and telemetry, from the active decision tables.
 
-    Validated plan -> registered facts (facts.py) -> active rules (evaluator.py) -> Python output
-    layer (outputs.py). Policy lives in policy_data/usm/rules/*.json; nothing here calls a model,
-    the network, or anything random.
+    Validated plan -> registered facts (facts.py) -> rule versions active and in effect on `today`
+    (evaluator.py) -> Python output layer (outputs.py). `rules` defaults to the active versions in
+    the rule store (services/policy/rule_store.py). Nothing here calls a model, the network, or
+    anything random.
     """
-    return evaluate_plan_from_rules(f, today, guidance, table_rules())
+    if rules is None:
+        rules = rule_store.current_rules()
+    return evaluate_plan_from_rules(f, today, guidance, rules)
