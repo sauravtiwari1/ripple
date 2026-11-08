@@ -18,11 +18,12 @@ Stack: FastAPI + SQLAlchemy + SQLite backend, Vite + React 19 + TypeScript front
 - Frontend (127.0.0.1:3000), from `frontend/`: `npm ci` once, then `npm run dev` (proxies `/api` to :8000).
   Use `127.0.0.1`, not `localhost` (session cookies are host-specific). `scripts/*.sh` are macOS/Linux only.
 - Offline/pitch: set `RIPPLE_OFFLINE=1` (no LLM, no calendar download; the saved calendar copy is still read).
-- Backend tests: `python -m pytest app/tests -q` from `backend/` with the venv's python (395 tests). Lint:
+- Backend tests: `python -m pytest app/tests -q` from `backend/` with the venv's python (399 tests). Lint:
   `python -m ruff check app` (ruff is not in requirements.txt; `pip install ruff` first).
 - Frontend checks: `npm run typecheck`, `npm run lint`, `npm run build`; browser tests `npm run test:e2e`
   (resets the demo database; never run during a presentation). Run them against an offline backend
   (`RIPPLE_OFFLINE=1`): with an AI key the assistant takes 15-60 s per message and the tests time out.
+- Acceptance: `docs/ACCEPTANCE.md`; `python scripts/check_baseline_tests.py` re-runs the original 112 tests.
 
 ## Non-negotiable invariants
 1. Verdicts, dates, amounts and citations come only from deterministic code: validated decision tables
