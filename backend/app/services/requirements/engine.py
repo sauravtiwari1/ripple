@@ -473,7 +473,15 @@ RULES = {
     "funding": ("Confirm whose money pays", ["funding_source"]),
     "register": (
         "Register the event in Eagle Hub",
-        ["event_date", "attendee_count", "scale", "outside_guests", "money_collected", "venue"],
+        [
+            "event_date",
+            "attendee_count",
+            "scale",
+            "outside_guests",
+            "money_collected",
+            "alcohol",
+            "venue",
+        ],
     ),
     "org_registration": ("Organization registered for the year", ["event_date"]),
     "food": (

@@ -58,7 +58,7 @@ STATUSES = ("draft", "approved", "active", "retired", "rejected")
 # ANSWERED is not here on purpose: only a verified office answer (Python) can produce it.
 VERDICTS = ("ACTION", "ASK", "NOT_WITH_FUNDS", "NOT_ALLOWED", "INFO")
 TASK_TYPES = ("official", "preparation", "question")
-LEAD_BASES = ("published", "published_business_days", "after_event")
+LEAD_BASES = ("published", "published_business_days", "after_event", "after_event_business_days")
 MONEY_BUCKETS = ("not_with_funds", "needs_approval", "avoidable")
 FOOD_ROUTE_TAGS = (*get_args(FoodSource), "snacks", "university_offcampus")
 # "apparel" is not selectable but is implied by a quoted apparel amount (facts.activities).
@@ -78,6 +78,7 @@ PLACEHOLDERS = {
     "venue": ("venue_label", "text"),
     "venue_name": ("venue_name", "text"),
     "reasons": ("special_event_reasons", "joined"),
+    "unconfirmed": ("special_unconfirmed", "joined"),
     "problems": ("academic_problems", "joined"),
     "agreements": ("agreements", "joined"),
     "sga_outside": ("sga_outside_costs", "joined"),
@@ -270,7 +271,7 @@ ListEntry = Annotated[str, Field(min_length=1)] | Item
 
 class Lead(_Strict):
     days: int = Field(ge=1, le=366)
-    basis: Literal["published", "published_business_days", "after_event"]
+    basis: Literal[LEAD_BASES]  # type: ignore[valid-type]
     note: Text
 
 
@@ -302,7 +303,10 @@ class Outcome(_Strict):
     depends_on: list[ListEntry] = []
     food_route: Literal[FOOD_ROUTE_TAGS] | None = None  # type: ignore[valid-type]
     # "from_facts" attaches the special-event reasons; "none" attaches an empty list.
-    special_reasons: Literal["from_facts", "none"] | None = None
+    special_reasons: Literal["from_facts", "none", "unconfirmed"] | None = None
+    # Days before the event the office must have approved the form (LSI: 7). Python computes
+    # the date; the rule only states the policy number.
+    approved_days_before: int | None = Field(None, ge=1, le=365)
     evidence: Text | None = None
     sets: list[str] = []
 

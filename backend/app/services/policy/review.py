@@ -218,34 +218,43 @@ def review_tasks(db, status: str | None = "open") -> list[dict]:
     return [task_view(t) for t in db.scalars(query)]
 
 
+def _newest(db, url: str, *conditions):
+    return db.scalar(
+        select(PolicySourceSnapshot)
+        .where(PolicySourceSnapshot.url == url, *conditions)
+        .order_by(PolicySourceSnapshot.id.desc())
+        .limit(1)
+    )
+
+
 def watched_sources(db) -> list[dict]:
-    """Each watched page: how it was last read, and how much of each cited passage it shows."""
+    """Each watched page: how the web reading went, any saved copy a person supplied, and how much
+    of each cited passage the newest readable text shows."""
     out = []
     for url, source_ids in watcher.watched_urls().items():
-        latest = db.scalar(
-            select(PolicySourceSnapshot)
-            .where(PolicySourceSnapshot.url == url)
-            .order_by(PolicySourceSnapshot.id.desc())
-            .limit(1)
+        web = _newest(db, url, PolicySourceSnapshot.origin == "web")
+        # Status: the newest web reading, else the newest attempt from saved copies.
+        attempt = web or _newest(db, url, PolicySourceSnapshot.origin != "web")
+        copy = _newest(
+            db, url, PolicySourceSnapshot.origin != "web", PolicySourceSnapshot.status == "ok"
         )
-        readable = (
-            latest
-            if latest is not None and latest.status == "ok"
-            else db.scalar(
-                select(PolicySourceSnapshot)
-                .where(PolicySourceSnapshot.url == url, PolicySourceSnapshot.status == "ok")
-                .order_by(PolicySourceSnapshot.id.desc())
-                .limit(1)
-            )
+        web_ok = _newest(
+            db, url, PolicySourceSnapshot.origin == "web", PolicySourceSnapshot.status == "ok"
+        )
+        # The newest readable text, from the web or a copy.
+        readable = max(
+            (r for r in (web_ok, copy) if r is not None), key=lambda r: r.id, default=None
         )
         out.append(
             {
                 "url": url,
-                "status": latest.status if latest else "not_checked",
-                "error": latest.error if latest else None,
-                "checked_at": _iso(latest.checked_at) if latest else None,
+                "status": attempt.status if attempt else "not_checked",
+                "error": attempt.error if attempt else None,
+                "checked_at": _iso(attempt.checked_at) if attempt else None,
                 "changed_at": _iso(readable.fetched_at) if readable else None,
                 "word_count": readable.word_count if readable else 0,
+                "read_from": readable.origin if readable else None,
+                "copy": {"origin": copy.origin, "at": _iso(copy.fetched_at)} if copy else None,
                 "sources": [
                     {
                         "id": sid,

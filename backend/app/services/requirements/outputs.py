@@ -22,6 +22,10 @@ def finish(out: list[dict], f: QuoteFacts, today: date, guidance: list[dict] | N
     return {"requirements": out, "feasibility": feasibility(f, today, out)}
 
 
+# Deadline bases counted after the event (close-out steps); the rest count back from it.
+AFTER_EVENT = ("after_event", "after_event_business_days")
+
+
 def business_days_before(day: date, n: int) -> date:
     while n > 0:
         day -= timedelta(days=1)
@@ -30,10 +34,19 @@ def business_days_before(day: date, n: int) -> date:
     return day
 
 
+def business_days_after(day: date, n: int) -> date:
+    while n > 0:
+        day += timedelta(days=1)
+        if day.weekday() < 5:
+            n -= 1
+    return day
+
+
 def applicable(g: dict, f: QuoteFacts) -> bool:
-    """A recorded answer applies only inside its scope and before its re-check date."""
+    """A recorded answer applies only inside its scope and before its re-check date. An answer
+    scoped to a venue applies only once the plan's venue is known to be that venue."""
     scope = g.get("scope") or {}
-    if scope.get("venue") and f.venue and scope["venue"] != f.venue:
+    if scope.get("venue") and scope["venue"] != f.venue:
         return False
     if g.get("valid_until") and f.event_date and str(f.event_date) > g["valid_until"]:
         return False
@@ -83,6 +96,8 @@ def apply_deadlines(out: list[dict], f: QuoteFacts, today: date) -> None:
         if f.event_date and r["lead_days"]:
             if r["lead_basis"] == "after_event":
                 due = f.event_date + timedelta(days=r["lead_days"])
+            elif r["lead_basis"] == "after_event_business_days":
+                due = business_days_after(f.event_date, r["lead_days"])
             elif r["lead_basis"] == "published_business_days":
                 due = business_days_before(f.event_date, r["lead_days"])
             else:
@@ -118,9 +133,12 @@ def feasibility(f: QuoteFacts, today: date, reqs: list[dict]):
         "days_until": (f.event_date - today).days if f.event_date else None,
         "required_lead_days": register["lead_days"] if register else None,
         "submit_by": register["due_date"] if register else None,
-        "form_approved_by": str(f.event_date - timedelta(days=7)) if f.event_date else None,
+        # The approval lead time is policy data on the register rule (LSI: 7 days).
+        "form_approved_by": str(f.event_date - timedelta(days=register["approved_days_before"]))
+        if f.event_date and register and register.get("approved_days_before")
+        else None,
         "earliest_feasible_date": None,
-        "late": [r["id"] for r in reqs if r["late"] and r["lead_basis"] != "after_event"],
+        "late": [r["id"] for r in reqs if r["late"] and r["lead_basis"] not in AFTER_EVENT],
         "open_questions": [r["id"] for r in reqs if r["verdict"] == "ASK"],
         "not_with_funds": [r["id"] for r in reqs if r["verdict"] == "NOT_WITH_FUNDS"],
         "not_allowed": blocked,
@@ -135,6 +153,7 @@ def feasibility(f: QuoteFacts, today: date, reqs: list[dict]):
         result["status"] = "NOT_FEASIBLE_AS_PLANNED"
         result["earliest_feasible_date"] = str(today + timedelta(days=lead))
         reasons = register.get("special_reasons") or []
+        unconfirmed = register.get("special_unconfirmed") or []
         days = result["days_until"]
         result["headline"] = (
             f"{days} day{'' if days == 1 else 's'} is shorter than LSI's {lead // 7}-week "
@@ -142,6 +161,8 @@ def feasibility(f: QuoteFacts, today: date, reqs: list[dict]):
             + (
                 f"a special event ({reasons[0]})."
                 if reasons
+                else f"a possible special event (still to confirm: {unconfirmed[0]})."
+                if unconfirmed
                 else "off-campus events."
                 if f.location == "off_campus"
                 else "smaller events."

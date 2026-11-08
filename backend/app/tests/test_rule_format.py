@@ -269,3 +269,17 @@ def test_parse_does_not_mutate_its_input():
     before = copy.deepcopy(data)
     rf.parse_rule(data)
     assert data == before
+
+
+def test_new_outcome_fields_validate():
+    data = gift()
+    then = data["cases"][1]["then"]
+    then["approved_days_before"] = 7
+    then["lead"] = {"days": 5, "basis": "after_event_business_days", "note": "5 business days"}
+    then["special_reasons"] = "unconfirmed"
+    rule = rf.parse_rule(data)
+    assert rule.cases[1].then.approved_days_before == 7
+    for bad in (0, 400, "7 days"):
+        then["approved_days_before"] = bad
+        with pytest.raises(ValueError):
+            rf.parse_rule(data)

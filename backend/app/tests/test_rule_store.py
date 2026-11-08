@@ -82,7 +82,8 @@ def test_seed_stores_each_file_as_an_approved_active_version(db):
     rows = list(db.scalars(select(PolicyRule)))
     assert len(rows) == len(RULES) == 23
     for r in rows:
-        assert (r.version, r.status, r.origin) == (1, "active", "seed")
+        published = next(f for f in file_rules() if f.id == r.rule_id)
+        assert (r.version, r.status, r.origin) == (published.version, "active", "seed")
         assert r.approved_by == store.SEED_ACTOR and r.approved_at and r.activated_at
         rule = store.to_rule(r)
         assert rule in file_rules()

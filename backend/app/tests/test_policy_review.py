@@ -8,6 +8,7 @@ from sqlalchemy import delete, select
 from app.db import Base, SessionLocal, engine
 from app.models import Membership, Organization, PolicyChange, PolicyRule, User, WorkflowTask
 from app.seed import initialize
+from app.services.requirements.engine import file_rules
 
 E = "/api/events/1"
 REVIEWER = "policy-admin"
@@ -128,9 +129,13 @@ def test_overview_lists_every_rule_in_effect(client):
     assert body["today"] == "2026-11-09"
     assert len(body["rules"]) == 23
     assert [r["order"] for r in body["rules"]] == sorted(r["order"] for r in body["rules"])
-    assert all(r["in_effect_version"] == 1 and r["drafts"] == 0 for r in body["rules"])
+    published = {r.id: r.version for r in file_rules()}
+    assert all(
+        r["in_effect_version"] == published[r["rule_id"]] and r["drafts"] == 0
+        for r in body["rules"]
+    )
     detail = client.get("/api/policy/rules/register").json()
-    assert [(v["version"], v["state"]) for v in detail["versions"]] == [(1, "in_effect")]
+    assert [(v["version"], v["state"]) for v in detail["versions"]] == [(2, "in_effect")]
     assert detail["history"][0]["action"] == "seeded"
     assert any(p["id"] == "ppm-special-event" and p["passage"] for p in detail["passages"])
     assert client.get("/api/policy/rules/not_a_rule").status_code == 404
@@ -146,7 +151,7 @@ def test_threshold_edit_preview_approve_and_rollback(client):
     p = preview(client, version_id)
     assert store_state() == before  # previewing changes nothing
 
-    assert (p["kind"], p["version"], p["compared_with_version"]) == ("activate", 2, 1)
+    assert (p["kind"], p["version"], p["compared_with_version"]) == ("activate", 3, 2)
     assert p["diff"] == [
         {"path": "cases[special event on campus].then.lead.days", "before": 28, "after": 21},
         {
@@ -154,12 +159,20 @@ def test_threshold_edit_preview_approve_and_rollback(client):
             "before": "4-week minimum from submission (LSI)",
             "after": "3-week minimum from submission (LSI)",
         },
+        # The not-yet-confirmed case plans for the same minimum, so it changes with it.
+        {"path": "cases[special event not ruled out].then.lead.days", "before": 28, "after": 21},
+        {
+            "path": "cases[special event not ruled out].then.lead.note",
+            "before": "4-week minimum until it's confirmed not to be a special event (LSI)",
+            "after": "3-week minimum from submission (LSI)",
+        },
     ]
     assert p["definition_before"]["cases"] != p["definition_after"]["cases"]
     assert {s["id"] for s in p["passages"]} >= {"ppm-special-event"}
     impact = p["impact"]
-    assert (impact["events_checked"], impact["events_affected"], impact["problems"]) == (2, 1, [])
-    (event,) = impact["events"]
+    # Fall Fest, and IEEE's blank event (nothing answered yet, so not ruled out as special).
+    assert (impact["events_checked"], impact["events_affected"], impact["problems"]) == (2, 2, [])
+    event = next(e for e in impact["events"] if e["event_name"] == "Fall Fest Carnival")
     assert (event["event_name"], event["org_name"]) == (
         "Fall Fest Carnival",
         "Residence Hall Association",
@@ -179,8 +192,8 @@ def test_threshold_edit_preview_approve_and_rollback(client):
     )
     assert r.status_code == 200, r.text
     assert [(v["version"], v["state"]) for v in r.json()["versions"]] == [
-        (2, "in_effect"),
-        (1, "superseded"),
+        (3, "in_effect"),
+        (2, "superseded"),
     ]
     assert [h["action"] for h in r.json()["history"]][:3] == ["activated", "approved", "drafted"]
     assert r.json()["history"][0]["actor"] == REVIEWER
@@ -193,20 +206,20 @@ def test_threshold_edit_preview_approve_and_rollback(client):
     assert analysis["feasibility"]["status"] != "NOT_FEASIBLE_AS_PLANNED"
 
     sign_in(client, REVIEWER)
-    rp = client.post("/api/policy/rules/register/rollback/preview", json={"to_version": 1}).json()
-    assert rp["kind"] == "rollback" and rp["compared_with_version"] == 2
+    rp = client.post("/api/policy/rules/register/rollback/preview", json={"to_version": 2}).json()
+    assert rp["kind"] == "rollback" and rp["compared_with_version"] == 3
     assert rp["impact"]["events"][0]["requirements"][0]["fields"]["lead_days"] == {
         "before": 21,
         "after": 28,
     }
     r = client.post(
         "/api/policy/rules/register/rollback",
-        json={"to_version": 1, "note": "Handbook change postponed", "preview_digest": rp["digest"]},
+        json={"to_version": 2, "note": "Handbook change postponed", "preview_digest": rp["digest"]},
     )
     assert r.status_code == 200, r.text
     assert [(v["version"], v["state"]) for v in r.json()["versions"]] == [
-        (2, "retired"),
-        (1, "in_effect"),
+        (3, "retired"),
+        (2, "in_effect"),
     ]
     assert r.json()["history"][0]["note"] == "Handbook change postponed"
     sign_in(client, "rha-treasurer")
@@ -238,7 +251,7 @@ def test_approval_must_quote_the_current_preview(client):
     assert client.post(approve, json={"preview_digest": p["digest"]}).status_code == 409
     statuses = {v["version"]: v["status"] for v in client.get(
         "/api/policy/rules/register").json()["versions"]}  # fmt: skip
-    assert statuses == {1: "active", 2: "draft"}
+    assert statuses == {2: "active", 3: "draft"}
 
 
 def test_a_future_dated_approval_waits_for_its_date(client):
@@ -252,7 +265,7 @@ def test_a_future_dated_approval_waits_for_its_date(client):
     )
     assert r.status_code == 200, r.text
     states = {v["version"]: v["state"] for v in r.json()["versions"]}
-    assert states == {2: "scheduled", 1: "in_effect"}
+    assert states == {3: "scheduled", 2: "in_effect"}
     sign_in(client, "rha-treasurer")
     register = next(x for x in client.get(E).json()["analysis"]["requirements"]
                     if x["id"] == "register")  # fmt: skip
@@ -267,13 +280,13 @@ def test_approving_without_publishing_then_publishing(client):
         f"/api/policy/versions/{version_id}/approve",
         json={"preview_digest": p["digest"], "publish": False},
     )
-    assert {v["version"]: v["state"] for v in r.json()["versions"]}[2] == "approved"
+    assert {v["version"]: v["state"] for v in r.json()["versions"]}[3] == "approved"
     p = preview(client, version_id)
     r = client.post(
         f"/api/policy/versions/{version_id}/publish", json={"preview_digest": p["digest"]}
     )
     assert r.status_code == 200, r.text
-    assert {v["version"]: v["state"] for v in r.json()["versions"]}[2] == "in_effect"
+    assert {v["version"]: v["state"] for v in r.json()["versions"]}[3] == "in_effect"
 
 
 def test_reject_needs_a_reason_and_is_recorded(client):
@@ -303,7 +316,7 @@ def test_invalid_drafts_are_refused(client, change, status):
     data = {**definition(client, "register"), **change}
     r = client.post("/api/policy/rules/register/drafts", json={"definition": data})
     assert r.status_code == status, r.text
-    assert client.get("/api/policy/rules/register").json()["versions"][0]["version"] == 1
+    assert client.get("/api/policy/rules/register").json()["versions"][0]["version"] == 2
 
 
 def test_a_change_that_breaks_the_rule_set_shows_problems_and_cannot_be_approved(client):

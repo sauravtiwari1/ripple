@@ -73,7 +73,9 @@ def test_twelve_days_is_not_enough_for_a_larger_event():
 
 
 def test_smaller_event_needs_two_weeks_and_moving_the_date_fixes_it():
-    small = evaluate_plan(facts(scale="small", outside_guests=False), TODAY)["feasibility"]
+    small = evaluate_plan(
+        facts(scale="small", outside_guests=False, money_collected=False, alcohol=False), TODAY
+    )["feasibility"]
     assert small["required_lead_days"] == 14
     assert small["status"] == "NOT_FEASIBLE_AS_PLANNED"
     assert small["headline"].endswith("minimum for smaller events.")
@@ -84,17 +86,26 @@ def test_smaller_event_needs_two_weeks_and_moving_the_date_fixes_it():
 
 def test_special_event_follows_lsis_definition_not_the_officers_wording():
     def lead(**kw):
-        return requirement(facts(outside_guests=False, **kw), "register")
+        answered = {"outside_guests": False, "money_collected": False, "alcohol": False}
+        return requirement(facts(**{**answered, **kw}), "register")
 
     crowd = lead(attendee_count=120, scale="small")
     assert (crowd["lead_days"], crowd["special_reasons"]) == (28, ["more than 100 people"])
     assert lead(attendee_count=80, scale="large")["lead_days"] == 14
     assert lead(attendee_count=40, money_collected=True)["lead_days"] == 28
     assert lead(attendee_count=40, alcohol=True)["lead_days"] == 28
+    # Unknown is never "no": until the size is known, plan for the special-event minimum.
     unknown = lead(scale=None)
-    assert unknown["lead_days"] == 14
-    assert "more than 100 makes it a special event" in unknown["summary"]
+    assert unknown["lead_days"] == 28
+    assert "RIPPLE doesn't know yet how many people come" in unknown["summary"]
+    assert unknown["special_unconfirmed"] == ["how many people come"]
     assert "ppm-special-event" in unknown["source_ids"]
+    unanswered = lead(attendee_count=40, money_collected=None, alcohol=None)
+    assert unanswered["lead_days"] == 28
+    assert unanswered["special_unconfirmed"] == [
+        "whether money is collected",
+        "whether alcohol is served",
+    ]
     headline = evaluate_plan(facts(attendee_count=120), TODAY)["feasibility"]["headline"]
     assert headline == (
         "12 days is shorter than LSI's 4-week minimum for a special event (more than 100 people)."
@@ -336,7 +347,9 @@ def test_bake_sales_wrap_items_and_stay_away_from_dining():
     rule = requirement(sale, "bake_sale")
     assert rule["verdict"] == "ACTION" and "individually" in rule["action"]
     assert requirement(sale, "police")["verdict"] == "ASK"
-    assert requirement(sale, "register")["lead_days"] == 14
+    register = requirement(sale, "register")
+    assert register["lead_days"] == 28
+    assert "whether money is collected" in register["summary"]
     union = requirement(
         facts(activities=["bake_sale"], venue="union_complex", venue_name="RC Cook Union"),
         "bake_sale",

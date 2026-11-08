@@ -13,6 +13,8 @@ type PageStatus = {
   checked_at: string | null;
   changed_at: string | null;
   word_count: number;
+  read_from: string | null;
+  copy: { origin: string; at: string } | null;
   sources: { id: string; name: string; coverage: number | null }[];
 };
 type ReviewTask = {
@@ -97,6 +99,28 @@ export default function PolicySources({
       setBusy(false);
     }
   };
+  // A copy of the page saved from the reviewer's own browser, for pages that show their text
+  // only to a browser. The server checks the file and compares it with earlier copies.
+  const upload = (page: PageStatus, file: File | undefined) =>
+    run(async () => {
+      if (!file) throw new Error("Choose the saved PDF or HTML file first.");
+      const form = new FormData();
+      form.append("url", page.url);
+      form.append("file", file);
+      const body = await api<Sources & { report: { change: string | null } }>(
+        "/policy/sources/upload",
+        { method: "POST", body: form },
+      );
+      setData(body);
+      const change = body.report.change;
+      return change === "baseline"
+        ? "Saved copy read. Later copies will be compared with this one."
+        : change === "unchanged"
+          ? "Saved copy read: no change since the last copy."
+          : change
+            ? "Saved copy read: a change was found and is waiting for review."
+            : "The saved copy couldn't be read. Save it as PDF and try again.";
+    });
   const check = () =>
     run(async () => {
       setMessage({
@@ -291,6 +315,33 @@ export default function PolicySources({
                     {STATUS_LABEL[p.status]}
                   </span>
                   {p.error && <small> {p.error}</small>}
+                  {p.copy && (
+                    <small className="policy-copy">
+                      Saved copy{" "}
+                      {p.copy.origin.replace("uploaded by ", "from ")},{" "}
+                      {when(p.copy.at)}
+                      {p.read_from === p.copy.origin ? " (used below)" : ""}
+                    </small>
+                  )}
+                  {p.status !== "ok" && !p.copy && (
+                    <small className="policy-copy">
+                      Open it in your browser, save it as PDF (Print, Save as
+                      PDF), and upload it here.
+                    </small>
+                  )}
+                  <label className="policy-upload">
+                    <span className="text-button">Upload saved copy</span>
+                    <input
+                      type="file"
+                      accept=".pdf,.html,.htm,application/pdf,text/html"
+                      aria-label={`Upload a saved copy of ${p.url}`}
+                      disabled={busy}
+                      onChange={(ev) => {
+                        void upload(p, ev.target.files?.[0]);
+                        ev.target.value = "";
+                      }}
+                    />
+                  </label>
                 </td>
                 <td>{when(p.checked_at)}</td>
                 <td>

@@ -3,6 +3,7 @@
 import re
 
 from app.services.assistant.parser import missing
+from app.services.requirements.outputs import AFTER_EVENT
 
 STATUS = {
     "NOT_FEASIBLE_AS_PLANNED": "Not possible on this date",
@@ -27,7 +28,7 @@ def build_package(analysis: dict, facts: dict) -> dict:
         (r for r in reqs if r["verdict"] in ("ACTION", "ANSWERED")),
         key=lambda r: (
             not r["late"],
-            r["lead_basis"] == "after_event",
+            r["lead_basis"] in AFTER_EVENT,
             r["due_date"] or "9999-12-31",
         ),
     )

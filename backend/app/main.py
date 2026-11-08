@@ -8,7 +8,7 @@ from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -674,6 +674,34 @@ def policy_sources_check(user=Depends(reviewer), db=Depends(get_db)):
     result = watcher.run(db, fetch)
     db.commit()
     return {**result, **policy_sources(user, db)}
+
+
+@app.post("/api/policy/sources/upload")
+async def policy_source_upload(
+    url: str = Form(...),
+    file: UploadFile = File(...),
+    user=Depends(reviewer),
+    db=Depends(get_db),
+):
+    """A copy of a cited page saved from the reviewer's own browser (for pages that show their
+    text only to a browser). Read, compared with earlier copies and tracked like any reading."""
+    if url not in watcher.watched_urls():
+        raise HTTPException(404, "That isn't one of the cited source pages.")
+    data = await file.read(MAX_UPLOAD + 1)
+    name = (file.filename or "").lower()
+    if data.startswith(b"%PDF-"):
+        validate_pdf(data)
+        inspect_pdf(data, file.filename or "page.pdf")
+        content_type = "application/pdf"
+    elif name.endswith((".html", ".htm")) or (file.content_type or "").startswith("text/html"):
+        if len(data) > MAX_UPLOAD:
+            raise HTTPException(413, "The saved page is larger than 8 MB.")
+        content_type = "text/html"
+    else:
+        raise HTTPException(415, "Upload the page saved as PDF (Print, Save as PDF) or as HTML.")
+    report = watcher.check_saved_copy(db, url, data, content_type, f"uploaded by {user['id']}")
+    db.commit()
+    return {"report": report, **policy_sources(user, db)}
 
 
 @app.post("/api/policy/review-tasks/{task_id}/close")

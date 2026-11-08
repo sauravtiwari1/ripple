@@ -10,8 +10,8 @@ Unknown information is explicit:
   on campus; unknown funding -> university money), exactly as the requirements engine always has.
   Each such default is written in the fact's `unknown` text.
 - Derived booleans built from tri-state inputs (e.g. `special_event_reasons`) count only answers
-  that are actually `True`; whether that default is right is a policy question tracked in
-  docs/POLICY-ENGINE-PLAN.md (risk R4), not something this module changes.
+  that are actually `True`; the questions still unanswered are listed separately
+  (`special_unconfirmed`) so a rule can plan for the stricter case until they're answered.
 
 A rule that needs information RIPPLE doesn't collect (say, an event end time) must be reported as
 `needs_new_fact`: `unregistered(["end_time"]) == ["end_time"]`. Never approximate it.
@@ -269,7 +269,7 @@ def _quote_food(f, x):
     "list[str]",
     "Why LSI counts it as a special event: >100 people (or 'larger' when no count), outside "
     "guests, money collected, alcohol",
-    "Only answers that are True add a reason; unknown adds none (see risk R4)",
+    "Only answers that are True add a reason; unknown ones are listed in special_unconfirmed",
 )
 def _special_event_reasons(f, _x):
     return special_reasons(f)
@@ -288,6 +288,38 @@ def _special_event(f, x):
 )
 def _size_known(f, x):
     return x["special_event"] or f.attendee_count is not None or f.scale is not None
+
+
+@_fact(
+    "special_unconfirmed",
+    "list[str]",
+    "Special-event questions still unanswered, when no reason applies yet: size, outside guests, "
+    "money collected, alcohol",
+    "Empty once it is a special event, or once all four are answered",
+)
+def _special_unconfirmed(f, x):
+    if x["special_event"]:
+        return []
+    open_questions = []
+    if f.attendee_count is None and f.scale is None:
+        open_questions.append("how many people come")
+    if f.outside_guests is None:
+        open_questions.append("whether guests from outside the university come")
+    if f.money_collected is None:
+        open_questions.append("whether money is collected")
+    if f.alcohol is None:
+        open_questions.append("whether alcohol is served")
+    return open_questions
+
+
+@_fact(
+    "special_event_possible",
+    "bool",
+    "Not a special event on what is known, but an unanswered question could make it one",
+    "True while any of size, outside guests, money collected or alcohol is unknown",
+)
+def _special_event_possible(f, x):
+    return bool(x["special_unconfirmed"])
 
 
 @_fact(

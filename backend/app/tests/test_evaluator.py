@@ -274,15 +274,15 @@ def test_segments_and_placeholders_render():
     )
 
 
-def test_percent_keeps_the_legacy_display_including_its_known_bug():
+def test_percent_renders_in_plain_notation():
     text = "Gratuity {gratuity_percent}%"
     assert render_text(text, x_of(gratuity_percent="22.5"), {}, required=True, where="t") == (
         "Gratuity 22.5%"
     )
-    # Known legacy bug, kept until migration is proven (docs/POLICY-ENGINE-PLAN.md).
-    assert render_text(text, x_of(gratuity_percent="30"), {}, required=True, where="t") == (
-        "Gratuity 3E+1%"
-    )
+    # Decimal.normalize() alone prints 30 as "3E+1"; the original engine showed exactly that.
+    for value, shown in [("30", "30"), ("40.00", "40"), ("22.50", "22.5"), ("100", "100")]:
+        rendered = render_text(text, x_of(gratuity_percent=value), {}, required=True, where="t")
+        assert rendered == f"Gratuity {shown}%"
 
 
 def test_missing_values_raise_instead_of_rendering_garbage():

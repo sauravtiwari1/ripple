@@ -99,7 +99,8 @@ Stack: FastAPI + SQLAlchemy + SQLite backend, Vite + React 19 + TypeScript front
   fall back; the HTTP timeout alone doesn't stop a slow OpenRouter call. Never commit `.env`.
 - Calendar feed hides most locations, so "similar" means same kind of event at the same time, not place.
 - `frontend/app/page.tsx` is ~2,600 lines; no `.gitattributes`, so Windows `autocrlf` treats sample PDFs as text.
-- Kept from the original engine for equivalence (fix deliberately, updating the digest): gratuity of 30%
-  displays as "3E+1%"; unknown `outside_guests`/`money_collected`/`alcohol` add no special-event reason;
-  an office answer's venue scope is ignored when the plan's venue is unknown; feasibility hard-codes the
-  7-day form-approval date.
+- Fixed after acceptance (2026-11-08, digest history in `test_policy_equivalence.py`): "3E+1%" display;
+  unknown size/guests/money/alcohol now plans 4 weeks until confirmed (register v2); venue-scoped office
+  answers need the venue known; form-approval days are rule data. New deadline basis
+  `after_event_business_days`. PolicyStat pages need a browser: reviewers upload a saved copy on /policy.
+  Open: `bake_sale` doesn't imply `money_collected`; answer scopes for vendor/date aren't checked.

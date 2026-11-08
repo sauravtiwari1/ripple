@@ -121,6 +121,9 @@ class PolicySourceSnapshot(Base):
     # How much of each cited passage on this page appears in the text (0-1): {source_id: score}.
     coverage: Mapped[dict] = mapped_column(JSON, default=dict)
     error: Mapped[str | None]
+    # Where the text came from: "web", "saved copy" (pages directory) or "uploaded by <user>".
+    # Copies are compared only with copies, so formatting differences never look like changes.
+    origin: Mapped[str] = mapped_column(default="web")
     fetched_at: Mapped[datetime] = mapped_column(default=now)
     checked_at: Mapped[datetime] = mapped_column(default=now)
 

@@ -107,10 +107,10 @@ test("students can't review policy; the reviewer edits, previews, approves and r
   await expect(page.getByRole("status")).toHaveText("Approved and published.");
   const versions = page.getByRole("table").first();
   await expect(
-    versions.getByRole("row", { name: /v2 in effect/ }),
+    versions.getByRole("row", { name: /v3 in effect/ }),
   ).toBeVisible();
 
-  await page.getByRole("button", { name: "Roll back to v1" }).click();
+  await page.getByRole("button", { name: "Roll back to v2" }).click();
   const rollback = page.getByRole("region", { name: "Impact preview" });
   await expect(rollback).toContainText("Lead time (days): 21 → 28");
   await rollback
@@ -125,7 +125,7 @@ test("students can't review policy; the reviewer edits, previews, approves and r
     .click();
   await expect(page.getByRole("status")).toHaveText("Rolled back.");
   await expect(
-    versions.getByRole("row", { name: /v1 in effect/ }),
+    versions.getByRole("row", { name: /v2 in effect/ }),
   ).toBeVisible();
   await expect(page.getByText("Handbook change postponed")).toBeVisible();
 });
@@ -144,6 +144,24 @@ test("source changes lists every watched page and passes accessibility checks", 
   // One row per cited page (13), plus the header row; nothing has been read yet.
   await expect(section.getByRole("row")).toHaveCount(14);
   await expect(section.getByText("not checked").first()).toBeVisible();
+  await audit(page);
+  // A page the watcher can't read is supplied as a copy saved from the reviewer's browser.
+  const sga = "https://www.southernmisssga.org/new-page-26";
+  await section.getByLabel(`Upload a saved copy of ${sga}`).setInputFiles({
+    name: "sga.html",
+    mimeType: "text/html",
+    buffer: Buffer.from(
+      "<html><body><p>The Student Government Association funds registered student " +
+        "organizations each semester through Student Organization Funding.</p>" +
+        "<p>No purchases will be made after the date of the event. Copies of all receipts " +
+        "from purchases made with the grant funding must be submitted to the SGA Advisor " +
+        "no more than two weeks following the event.</p></body></html>",
+    ),
+  });
+  await expect(page.getByRole("status")).toHaveText(
+    "Saved copy read. Later copies will be compared with this one.",
+  );
+  await expect(section.getByText("Saved copy from policy-admin")).toBeVisible();
   await audit(page);
   // The rule page says whether AI proposals are available on this server (a key and online
   // mode), and offers to ask only when they are. Nothing is asked here.

@@ -3,12 +3,12 @@
   "id": "register",
   "title": "Register the event in Eagle Hub",
   "description": "Every event needs the Eagle Hub form; LSI's lead time depends on whether it's a special event.",
-  "version": 1,
+  "version": 2,
   "status": "active",
   "effective_from": "2026-05-13",
   "order": 20,
   "primary_source": "ppm-special-event",
-  "reads_fields": ["event_date", "attendee_count", "scale", "outside_guests", "money_collected", "venue"],
+  "reads_fields": ["event_date", "attendee_count", "scale", "outside_guests", "money_collected", "alcohol", "venue"],
   "applies_when": "always",
   "cases": [
     {
@@ -47,7 +47,48 @@
         "task_type": "official",
         "lead": {"days": 28, "basis": "published", "note": "4-week minimum from submission (LSI)"},
         "note": "The Eagle Hub form is the request, not the booking. If a campus partner says no, you can appeal to the Dean of Students in writing within 24 hours.",
-        "special_reasons": "from_facts"
+        "special_reasons": "from_facts",
+        "approved_days_before": 7
+      }
+    },
+    {
+      "label": "special event not ruled out",
+      "when": {
+        "all": [
+          {"fact": "on_campus", "is": true},
+          {"fact": "special_event_possible", "is": true}
+        ]
+      },
+      "then": {
+        "verdict": "ACTION",
+        "summary": "It may be a special event: RIPPLE doesn't know yet {unconfirmed}. Until you confirm, plan for LSI's special-event minimum: the Eagle Hub form 4 weeks ahead. If none of these apply, 2 weeks is enough. It must be approved 7 days before the event.",
+        "action": [
+          {"text": "Submit the Eagle Hub event form."},
+          {"text": " Then book the space in myMazevo.", "when": {"fact": "venue", "is": "union_complex"}},
+          {"text": " Then reserve the lawn or field with whoever manages it (most are booked through the Union in myMazevo; Payne Center spaces through Campus Recreation).", "when": {"fact": "venue", "is": "outdoor_space"}},
+          {"text": " Housing & Residence Life will contact you about the space.", "when": {"fact": "venue", "is": "residence_hall"}},
+          {"text": " Note the room on the form and LSI will help book it.", "when": {"fact": "venue", "is": "academic_building"}},
+          {"text": " Then book the room with the building that manages it.", "when": {"fact": "venue", "is": "campus_building"}},
+          {"text": " Then book the space with the venue.", "when": {"fact": "venue", "is": null}}
+        ],
+        "office": [
+          {"text": "Leadership & Student Involvement"},
+          {"text": " · Physical Plant (notified)", "when": {"fact": "venue", "is": "outdoor_space"}},
+          {"text": " · Housing & Residence Life", "when": {"fact": "venue", "is": "residence_hall"}},
+          {"text": " · Southern Miss Events (myMazevo)", "when": {"fact": "venue", "is": "union_complex"}}
+        ],
+        "sources": [
+          "ppm-special-event",
+          "lsi-registration",
+          "ppm-space-booking",
+          {"item": "lsi-offices", "when": {"fact": "venue", "in": ["outdoor_space", "residence_hall"]}}
+        ],
+        "short": "Submit the Eagle Hub event form",
+        "task_type": "official",
+        "lead": {"days": 28, "basis": "published", "note": "4-week minimum until it's confirmed not to be a special event (LSI)"},
+        "note": "The Eagle Hub form is the request, not the booking. If a campus partner says no, you can appeal to the Dean of Students in writing within 24 hours.",
+        "special_reasons": "unconfirmed",
+        "approved_days_before": 7
       }
     },
     {
@@ -55,10 +96,7 @@
       "when": {"fact": "on_campus", "is": true},
       "then": {
         "verdict": "ACTION",
-        "summary": [
-          {"text": "The Eagle Hub form is due at least 2 weeks ahead. It must be approved 7 days before the event."},
-          {"text": " How many people is still unknown: more than 100 makes it a special event that needs 4 weeks.", "when": {"fact": "size_known", "is": false}}
-        ],
+        "summary": "The Eagle Hub form is due at least 2 weeks ahead. It must be approved 7 days before the event.",
         "action": [
           {"text": "Submit the Eagle Hub event form."},
           {"text": " Then book the space in myMazevo.", "when": {"fact": "venue", "is": "union_complex"}},
@@ -84,7 +122,8 @@
         "task_type": "official",
         "lead": {"days": 14, "basis": "published", "note": "2-week minimum from submission (LSI)"},
         "note": "The Eagle Hub form is the request, not the booking. If a campus partner says no, you can appeal to the Dean of Students in writing within 24 hours.",
-        "special_reasons": "from_facts"
+        "special_reasons": "from_facts",
+        "approved_days_before": 7
       }
     },
     {
@@ -99,7 +138,8 @@
         "short": "Submit the Eagle Hub event form",
         "task_type": "official",
         "lead": {"days": 14, "basis": "published", "note": "2 weeks ahead (Eagle Hub)"},
-        "special_reasons": "none"
+        "special_reasons": "none",
+        "approved_days_before": 7
       }
     }
   ]

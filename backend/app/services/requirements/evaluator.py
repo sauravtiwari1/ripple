@@ -114,8 +114,8 @@ def _placeholder(name: str, x: Mapping[str, Any]) -> str:
     if how == "joined":
         return joined(value)
     if how == "percent":
-        # Matches the legacy engine, including its "3E+1" display for 30 (see the plan doc).
-        return str(value.normalize())
+        # Plain notation: 30 -> "30", 22.50 -> "22.5" (normalize() alone would print "3E+1").
+        return format(value.normalize(), "f")
     if how == "money":
         return money(value)
     raise RuleRenderError(f"unknown rendering {how!r} for {{{name}}}")
@@ -223,6 +223,11 @@ def outcome(rule: rf.Rule, case: rf.Case, x: Mapping[str, Any], flags: Mapping[s
         r["special_reasons"] = x["special_event_reasons"]
     elif then.special_reasons == "none":
         r["special_reasons"] = []
+    elif then.special_reasons == "unconfirmed":
+        r["special_reasons"] = []
+        r["special_unconfirmed"] = x["special_unconfirmed"]
+    if then.approved_days_before is not None:
+        r["approved_days_before"] = then.approved_days_before
     if then.evidence is not None:
         r["evidence"] = text("evidence", required=True)
     return r

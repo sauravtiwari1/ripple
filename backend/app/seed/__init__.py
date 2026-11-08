@@ -163,7 +163,8 @@ def upgrade_policy_tables():
             ("checks", "JSON NOT NULL DEFAULT '{}'"),
             ("checked_at", "DATETIME"),
             ("draft_version_id", "INTEGER REFERENCES policy_rules(id)"),
-        ]
+        ],
+        "policy_source_snapshots": [("origin", "VARCHAR NOT NULL DEFAULT 'web'")],
     }
     for table, columns in added.items():
         if not tables.has_table(table):

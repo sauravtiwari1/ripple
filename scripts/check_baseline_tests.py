@@ -6,7 +6,8 @@ seeds the rule store), run, and removed. Nothing is committed or left behind.
 
     python scripts/check_baseline_tests.py            (from the repository root, any OS)
 
-Expected today: 111 passed, 1 failed. The failure is
+Expected today: 108 passed, 4 failed (3 in test_engine assert the old 2-week answer
+for unknown guests/money/alcohol, changed deliberately on 2026-11-08). The failure is
 test_api.py::test_existing_data_picks_up_new_sources_without_losing_events, which looks up
 `policy_rules` by rule ID; since Phase 6 that table holds one row per rule *version* (integer key),
 so the old lookup returns nothing. The behaviour it protects (old databases keep their events and

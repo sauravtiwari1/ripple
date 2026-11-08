@@ -68,7 +68,9 @@ def test_criterion_1_every_rule_is_a_stored_decision_table(client):
 
 
 def test_criterion_3_outputs_match_the_original_engine_on_6000_plans():
-    # GOLDEN_DIGEST was computed from the original Python engine before it was removed.
+    # Matched the original engine exactly until the old code was removed (ORIGINAL_ENGINE_DIGEST);
+    # GOLDEN_DIGEST adds only the deliberate, plan-by-plan-verified corrections listed in
+    # test_policy_equivalence.py.
     assert digest() == GOLDEN_DIGEST
 
 

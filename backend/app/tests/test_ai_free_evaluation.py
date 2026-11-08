@@ -25,7 +25,7 @@ import pytest
 from app.services import evaluation_guard
 from app.services.assistant import llm
 from app.services.requirements import engine as requirements_engine
-from app.services.requirements.engine import evaluate_plan
+from app.services.requirements.engine import evaluate_plan, file_rules
 from app.tests.conftest import login
 from app.tests.policy_plans import generate
 from app.tests.test_api import confirm, view
@@ -206,7 +206,7 @@ def test_with_a_key_set_and_the_network_blocked_students_get_the_same_answers(cl
         assert (telemetry["llm_calls"], telemetry["engine"]) == (0, "deterministic_python")
         assert telemetry["evaluated_on"] == "2026-11-09"
         assert len(telemetry["rule_versions"]) == 23
-        assert set(telemetry["rule_versions"].values()) == {1}
+        assert telemetry["rule_versions"] == {r.id: r.version for r in file_rules()}
     assert _stable(with_key) == _stable(without_key)
 
 

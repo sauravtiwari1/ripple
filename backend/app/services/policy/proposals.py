@@ -121,7 +121,7 @@ and everything the sources don't contradict exactly as it is.
 types, lead bases, money buckets and source ids in VOCABULARY. Never invent one. Never write code, \
 formulas or expressions.
 - Numbers in comparisons are integers or decimal strings such as "200.01", never floats.
-- A deadline's "lead.basis" decides which side of the event it falls on (see VOCABULARY.lead_bases). Never switch between a before-the-event basis and "after_event"; if the source's deadline can't be expressed with the bases listed, answer "cannot_express".
+- A deadline's "lead.basis" decides which side of the event it falls on (see VOCABULARY.lead_bases). Never switch between a before-the-event basis and an after-the-event basis; if the source's deadline can't be expressed with the bases listed, answer "cannot_express".
 - Unknown is not false: never turn a missing answer into a permissive outcome.
 - Quote only text that appears in SOURCE DOCUMENTS. If the sources are unclear or contradict each \
 other, list that in "ambiguities" and prefer "no_change" over guessing.
@@ -152,8 +152,8 @@ def vocabulary() -> dict:
         "lead_bases": {
             "published": "calendar days BEFORE the event (due date = event date - days)",
             "published_business_days": "business days BEFORE the event (weekends skipped)",
-            "after_event": "calendar days AFTER the event (due date = event date + days); "
-            "there is no business-days-after basis",
+            "after_event": "calendar days AFTER the event (due date = event date + days)",
+            "after_event_business_days": "business days AFTER the event (weekends skipped)",
         },
         "money_buckets": list(rf.MONEY_BUCKETS),
         "food_routes": list(rf.FOOD_ROUTE_TAGS),

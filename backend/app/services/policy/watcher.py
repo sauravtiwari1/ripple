@@ -106,6 +106,7 @@ def directory_fetcher(directory: Path) -> Fetcher:
         kind = "application/pdf" if path.suffix.lower() == ".pdf" else "text/html"
         return Page(path.read_bytes(), kind)
 
+    fetch.origin = "saved copy"
     return fetch
 
 
@@ -275,15 +276,23 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _latest(db, url: str, *, readable: bool = False) -> PolicySourceSnapshot | None:
+def _latest(
+    db, url: str, *, readable: bool = False, web: bool | None = None
+) -> PolicySourceSnapshot | None:
     query = select(PolicySourceSnapshot).where(PolicySourceSnapshot.url == url)
     if readable:
         query = query.where(PolicySourceSnapshot.status == "ok")
+    if web is True:
+        query = query.where(PolicySourceSnapshot.origin == "web")
+    elif web is False:
+        query = query.where(PolicySourceSnapshot.origin != "web")
     return db.scalar(query.order_by(PolicySourceSnapshot.id.desc()).limit(1))
 
 
-def check_url(db, url: str, source_ids: list[str], fetch: Fetcher) -> dict:
-    """Read one source page, store a snapshot if anything changed, and open review tasks."""
+def check_url(db, url: str, source_ids: list[str], fetch: Fetcher, origin: str = "web") -> dict:
+    """Read one source page, store a snapshot if anything changed, and open review tasks.
+    Readings are compared only with earlier readings of the same kind (web, or a copy)."""
+    web = origin == "web"
     page = fetch(url)
     lines: list[str] = []
     status, error = "ok", page.error
@@ -298,19 +307,19 @@ def check_url(db, url: str, source_ids: list[str], fetch: Fetcher) -> dict:
     else:
         status = "unreachable"
 
-    latest = _latest(db, url)
+    latest = _latest(db, url, web=web)
     report = {"url": url, "status": status, "error": error, "task_id": None, "change": None}
     if status != "ok":
         if latest is not None and latest.status == status:
             latest.checked_at = _now()
         else:
-            db.add(PolicySourceSnapshot(url=url, status=status, error=error))
+            db.add(PolicySourceSnapshot(url=url, status=status, error=error, origin=origin))
         return report
 
     page_words = words(" ".join(lines))
     digest = fingerprint(lines)
     scores = {sid: coverage(CITATIONS[sid][3], page_words) for sid in source_ids}
-    previous = _latest(db, url, readable=True)
+    previous = _latest(db, url, readable=True, web=web)
     if latest is not None and latest.status == "ok" and latest.fingerprint == digest:
         latest.checked_at = _now()
         report["change"] = "unchanged"
@@ -322,6 +331,7 @@ def check_url(db, url: str, source_ids: list[str], fetch: Fetcher) -> dict:
         text="\n".join(lines),
         word_count=len(page_words),
         coverage=scores,
+        origin=origin,
     )
     db.add(snapshot)
     db.flush()
@@ -362,6 +372,16 @@ def check_url(db, url: str, source_ids: list[str], fetch: Fetcher) -> dict:
     return report
 
 
+def check_saved_copy(db, url: str, content: bytes, content_type: str, origin: str) -> dict:
+    """Read a copy of a cited page that a person saved from their own browser (for pages that only
+    show their text to a browser). Compared with earlier copies; never with web readings."""
+    sources = watched_urls().get(url)
+    if not sources:
+        raise ValueError("not a cited source page")
+    page = Page(content, content_type)
+    return check_url(db, url, sources, lambda _url: page, origin)
+
+
 def run(db, fetch: Fetcher | None = None) -> dict:
     """Check every watched source once. The caller commits. Never touches rule versions."""
     fetch = fetch or default_fetcher()
@@ -370,7 +390,8 @@ def run(db, fetch: Fetcher | None = None) -> dict:
             "ran": False,
             "reason": "offline: set RIPPLE_POLICY_PAGES_DIR to check saved copies",
         }
-    reports = [check_url(db, url, ids, fetch) for url, ids in watched_urls().items()]
+    origin = getattr(fetch, "origin", "web")
+    reports = [check_url(db, url, ids, fetch, origin) for url, ids in watched_urls().items()]
     return {
         "ran": True,
         "checked": len(reports),

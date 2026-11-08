@@ -3313,3 +3313,24 @@ td:first-child b {
   gap: 6px;
   font-size: 13px;
 }
+.policy-copy {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-2);
+}
+.policy-upload {
+  position: relative;
+  display: inline-block;
+  margin-top: 4px;
+  cursor: pointer;
+}
+.policy-upload input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.policy-upload:focus-within .text-button {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

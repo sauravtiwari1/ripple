@@ -34,6 +34,7 @@ from app.services.policy.impact import definition_diff
 from app.services.requirements import facts as registry
 from app.services.requirements import rule_format as rf
 from app.services.requirements.engine import CITATIONS
+from app.services.requirements.outputs import AFTER_EVENT
 
 STRICTNESS = {"NOT_ALLOWED": 4, "NOT_WITH_FUNDS": 3, "ASK": 2, "ACTION": 1, "INFO": 0}
 BEFORE_EVENT = {"published", "published_business_days"}
@@ -255,13 +256,12 @@ def _interpretation_checks(before: dict, after: dict, proposal, problem, warn) -
             warn("new_sources", f"Case {label!r} cites new sources {sorted(new_sources)}.")
         old_basis = (old.get("lead") or {}).get("basis")
         new_basis = (then.get("lead") or {}).get("basis")
-        if old_basis and new_basis and (old_basis == "after_event") != (new_basis == "after_event"):
+        if old_basis and new_basis and (old_basis in AFTER_EVENT) != (new_basis in AFTER_EVENT):
             problem(
                 "deadline_direction",
                 f"Case {label!r}: the deadline basis changes from {old_basis!r} to {new_basis!r}, "
-                "which moves the deadline to the other side of the event. The format can only "
-                "count days after an event in calendar days; a person must decide how to express "
-                "this.",
+                "which moves the deadline to the other side of the event. A policy deadline "
+                "doesn't change sides; a person must check the source and decide.",
                 f"cases[{label}].then.lead.basis",
             )
         old_verdict, new_verdict = old.get("verdict"), then.get("verdict")

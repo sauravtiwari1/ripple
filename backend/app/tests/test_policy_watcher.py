@@ -258,3 +258,90 @@ def test_watch_api_is_reviewer_only_and_closing_needs_a_reason(client, tmp_path,
     offline = client.post("/api/policy/sources/check")
     assert offline.status_code == 409 and "Offline" in offline.json()["detail"]
     assert client.get("/api/policy/sources").json()["offline"] is True
+
+
+# Saved copies (for pages that show their text only to a browser)
+
+SHELL = Page(b"<html><body><div id='root'>Loading</div></body></html>", "text/html")
+
+
+def test_a_saved_copy_reads_a_page_the_web_reading_cannot(db):
+    watcher.run(db, fetcher({SGA: SHELL}))
+    first = watcher.check_saved_copy(db, SGA, sga_page().content, "text/html", "uploaded by x")
+    assert (first["status"], first["change"]) == ("ok", "baseline")
+    closeout = CITATIONS["sof-closeout"][3]
+    changed = sga_page(replace={closeout: "Receipts are now due within five days by email only."})
+    second = watcher.check_saved_copy(db, SGA, changed.content, "text/html", "uploaded by x")
+    db.commit()
+    assert second["change"] == "cited_text_changed" and second["task_id"]
+    # The web reading still can't read the page; that never counts as a change.
+    again = watcher.run(db, fetcher({SGA: SHELL}))
+    assert {p["url"]: p["change"] for p in again["pages"]}[SGA] is None
+    assert len(tasks(db)) == 1
+
+
+def test_copies_are_never_compared_with_web_readings(db):
+    watcher.run(db, fetcher({SGA: sga_page()}))
+    # Same policy, very different formatting (a browser's PDF print would look like this).
+    reformatted = Page(
+        ("<html><body><pre>" + "\n\n".join(CITATIONS[s][3] for s in SGA_SOURCES)
+         + "\n\nPrinted from the SGA website.</pre></body></html>").encode(),
+        "text/html",
+    )  # fmt: skip
+    report = watcher.check_saved_copy(db, SGA, reformatted.content, "text/html", "uploaded by x")
+    assert report["change"] == "baseline" and tasks(db) == []
+    with pytest.raises(ValueError):
+        watcher.check_saved_copy(db, "https://example.com/", b"x", "text/html", "uploaded by x")
+
+
+def test_a_pdf_copy_is_read(db):
+    from io import BytesIO
+
+    from reportlab.pdfgen import canvas
+
+    buffer = BytesIO()
+    pdf = canvas.Canvas(buffer)
+    y = 800
+    for source_id in SGA_SOURCES:
+        text = pdf.beginText(40, y)
+        line = ""
+        for word in CITATIONS[source_id][3].replace("…", "").split():
+            if len(line) + len(word) > 90:
+                text.textLine(line)
+                line = ""
+            line += word + " "
+        text.textLine(line)
+        pdf.drawText(text)
+        y -= 120
+    pdf.save()
+    report = watcher.check_saved_copy(
+        db, SGA, buffer.getvalue(), "application/pdf", "uploaded by x"
+    )
+    assert report["status"] == "ok"
+    snapshot = db.scalar(select(PolicySourceSnapshot).where(PolicySourceSnapshot.url == SGA))
+    assert snapshot.origin == "uploaded by x"
+    assert min(snapshot.coverage.values()) > 0.75
+
+
+def test_upload_api_is_reviewer_only_and_checks_the_file(client):
+    files = {"file": ("sga.html", sga_page().content, "text/html")}
+    assert (
+        client.post("/api/policy/sources/upload", data={"url": SGA}, files=files).status_code == 403
+    )
+    client.post("/api/demo/session", json={"user_id": "policy-admin"})
+    other = client.post(
+        "/api/policy/sources/upload", data={"url": "https://example.com/"}, files=files
+    )
+    assert other.status_code == 404
+    wrong = client.post(
+        "/api/policy/sources/upload",
+        data={"url": SGA},
+        files={"file": ("notes.txt", b"plain text", "text/plain")},
+    )
+    assert wrong.status_code == 415
+    ok = client.post("/api/policy/sources/upload", data={"url": SGA}, files=files)
+    assert ok.status_code == 200, ok.text
+    page = {p["url"]: p for p in ok.json()["pages"]}[SGA]
+    assert page["copy"]["origin"] == "uploaded by policy-admin"
+    assert page["read_from"] == "uploaded by policy-admin"
+    assert all(s["coverage"] == 1.0 for s in page["sources"])

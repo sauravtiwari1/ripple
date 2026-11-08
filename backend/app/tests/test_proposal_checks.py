@@ -302,3 +302,15 @@ def test_older_proposal_tables_gain_the_new_columns_in_place(client):
         old = s.get(PolicyProposal, 1)
         assert (old.rule_id, old.checks, old.draft_version_id) == ("gift", {}, None)
     assert json.loads(json.dumps(old.checks)) == {}
+
+
+def test_after_the_event_business_days_is_the_same_side_of_the_event(db):
+    d = three_weeks(db)
+    d["cases"][0]["then"]["lead"] = {
+        "days": 15, "basis": "after_event_business_days", "note": "15 business days after"
+    }  # fmt: skip
+    row = proposal(db, definition=d)
+    assert "deadline_direction" not in codes(row)  # still after the event
+    d["cases"][0]["then"]["lead"]["basis"] = "published_business_days"
+    row = proposal(db, definition=d)
+    assert "deadline_direction" in codes(row)  # flipped to before the event

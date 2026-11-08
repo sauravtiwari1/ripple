@@ -226,3 +226,26 @@ def test_every_fact_derives_with_its_documented_type_on_generated_plans():
         assert all(isinstance(x[name], bool) for name in bools)
         assert all(isinstance(x[name], list) for name in lists)
         assert isinstance(x["activities"], frozenset)
+
+
+# Special-event questions still open (unknown is never "no")
+
+
+@pytest.mark.parametrize(
+    ("plan", "unconfirmed"),
+    [
+        ({}, ["how many people come", "whether guests from outside the university come",
+              "whether money is collected", "whether alcohol is served"]),
+        ({"attendee_count": 40, "outside_guests": False, "money_collected": False,
+          "alcohol": False}, []),
+        ({"scale": "small", "outside_guests": False, "money_collected": False}, 
+         ["whether alcohol is served"]),
+        ({"attendee_count": 150}, []),  # already a special event: nothing left to confirm
+        ({"alcohol": True}, []),
+    ],
+)  # fmt: skip
+def test_special_unconfirmed_lists_open_questions(plan, unconfirmed):
+    x = derive(**plan)
+    assert x["special_unconfirmed"] == unconfirmed
+    assert x["special_event_possible"] is bool(unconfirmed)
+    assert not (x["special_event"] and x["special_event_possible"])

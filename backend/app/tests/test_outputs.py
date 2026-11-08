@@ -123,7 +123,9 @@ def test_a_verified_in_scope_answer_settles_a_question():
 
 def test_possessive_for_offices_ending_in_s():
     out = [req("inflatable", "ASK")]
-    outputs.apply_office_answers(out, plan(), [answer(office="Event Services")])
+    outputs.apply_office_answers(
+        out, plan(venue="outdoor_space"), [answer(office="Event Services")]
+    )
     assert out[0]["short"] == "Follow Event Services' answer"
 
 
@@ -164,10 +166,12 @@ def test_guidance_is_listed_by_level_then_newest():
     assert [g["id"] for g in out[0]["guidance"]] == [3, 2, 4, 1]
 
 
-def test_unknown_venue_does_not_rule_an_answer_out():
-    # Existing behaviour (documented as a policy question): scope is checked only when known.
-    assert outputs.applicable(answer(), QuoteFacts(event_date="2026-12-07")) is True
+def test_a_venue_scoped_answer_needs_the_venue_known():
+    # An answer for the outdoor lawn says nothing about an event whose venue isn't known yet.
+    assert outputs.applicable(answer(), QuoteFacts(event_date="2026-12-07")) is False
     assert outputs.applicable(answer(), plan(venue="union_complex")) is False
+    assert outputs.applicable(answer(), plan(venue="outdoor_space")) is True
+    assert outputs.applicable(answer(scope={}), QuoteFacts(event_date="2026-12-07")) is True
 
 
 # Feasibility
@@ -246,7 +250,7 @@ def test_money_buckets_and_offices():
         "avoidable": "18.20",
     }
     assert result["offices"] == ["Eagle Dining", "Office", "Procurement & Contract Services"]
-    assert result["form_approved_by"] == "2026-11-30"
+    assert result["form_approved_by"] is None  # no register rule in this list
     assert result["not_with_funds"] == ["gift", "apparel"]
 
 
@@ -289,3 +293,38 @@ def test_rule_data_cannot_set_computed_fields(computed):
     data["cases"][1]["then"].update(computed)
     with pytest.raises(ValueError):
         rf.parse_rule(data)
+
+
+def test_business_days_after_the_event():
+    # Friday event: 5 business days after is the next Friday; weekends don't count.
+    assert outputs.business_days_after(date(2026, 12, 4), 5) == date(2026, 12, 11)
+    assert outputs.business_days_after(date(2026, 12, 4), 1) == date(2026, 12, 7)
+    out = [req("sga_closeout", lead_days=5, lead_basis="after_event_business_days")]
+    outputs.apply_deadlines(out, plan(event_date="2026-12-04"), TODAY)
+    assert out[0]["due_date"] == "2026-12-11"
+    # A step after the event is never "late" before the event happens.
+    late = [req("sga_closeout", lead_days=5, lead_basis="after_event_business_days", late=True)]
+    assert (
+        feasible([req("register", lead_days=14, lead_basis="published"), *late])["status"]
+        == "ON_TRACK"
+    )
+
+
+def test_form_approval_date_comes_from_the_register_rule():
+    register = req("register", lead_days=14, lead_basis="published", approved_days_before=7)
+    assert feasible([register])["form_approved_by"] == "2026-11-30"
+    longer = req("register", lead_days=14, lead_basis="published", approved_days_before=10)
+    assert feasible([longer])["form_approved_by"] == "2026-11-27"
+
+
+def test_a_possible_special_event_is_named_in_the_headline():
+    register = req(
+        "register", lead_days=28, lead_basis="published", special_reasons=[],
+        special_unconfirmed=["whether money is collected", "whether alcohol is served"],
+    )  # fmt: skip
+    f = plan(event_date="2026-11-30")
+    outputs.apply_deadlines([register], f, TODAY)
+    assert feasible([register], f)["headline"] == (
+        "21 days is shorter than LSI's 4-week minimum for a possible special event "
+        "(still to confirm: whether money is collected)."
+    )
