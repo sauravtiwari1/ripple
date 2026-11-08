@@ -261,20 +261,15 @@ def test_finish_runs_answers_then_deadlines_then_feasibility():
 
 
 def test_the_rule_pipeline_uses_the_same_output_layer():
-    rules = rf.load_rule_files(RULES_DIR, external_flags={"university_food_ok"})
-    ids = {r.id for r in rules}
+    rules = rf.load_rule_files(RULES_DIR)
     for i, (f, today, guidance) in enumerate(generate()):
         if i == 1500:
             break
-        trace: dict = {}
-        legacy = [r for r in evaluate_plan(f, today, guidance, trace)["requirements"]
-                  if r["id"] in ids]  # fmt: skip
-        result = evaluate_plan_from_rules(
-            f, today, guidance, rules, {"university_food_ok": trace["university_food_ok"]}
-        )
-        assert result["requirements"] == legacy
-        assert result["feasibility"] == outputs.feasibility(f, today, legacy)
-        assert result["telemetry_rules"] == len(rules)
+        result = evaluate_plan_from_rules(f, today, guidance, rules)
+        assert result["feasibility"] == outputs.feasibility(f, today, result["requirements"])
+        assert result["telemetry_rules"] == len(rules) == 23
+        engine = evaluate_plan(f, today, guidance)
+        assert {**engine, "evaluation_ms": 0} == {**result, "evaluation_ms": 0}
 
 
 @pytest.mark.parametrize(

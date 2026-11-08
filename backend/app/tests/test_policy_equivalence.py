@@ -10,7 +10,7 @@ digest in the same commit and say why.
 import hashlib
 import json
 
-from app.services.requirements.engine import RULES, TABLE_RULE_IDS, evaluate_plan, table_rules
+from app.services.requirements.engine import RULES, evaluate_plan, table_rules
 from app.tests.policy_plans import generate
 
 GOLDEN_DIGEST = "43044a831374e70a618e1fd087ec2195486e6a570942f36a73d0a8cf11c3e11d"
@@ -27,8 +27,8 @@ def digest() -> str:
 
 
 def test_every_rule_is_served_from_decision_tables():
-    assert TABLE_RULE_IDS == set(RULES)
     assert {r.id for r in table_rules()} == set(RULES)
+    assert all(r.status == "active" for r in table_rules())
     for rule in table_rules():
         assert (rule.title, rule.reads_fields) == (RULES[rule.id][0], RULES[rule.id][1])
 

@@ -78,23 +78,18 @@ def case(label, when, **then):
 # Equivalence with the legacy engine for every rule already written as data
 
 
-def test_json_rules_match_the_legacy_engine_on_6000_plans():
-    rules = rf.load_rule_files(RULES_DIR, external_flags={"university_food_ok"})
-    ids = {r.id for r in rules}
-    compared = 0
-    for f, today, guidance in generate():
-        trace: dict = {}
-        legacy = evaluate_plan(f, today, guidance, trace)["requirements"]
-        out, _ = evaluate_rules(
-            active_rules(rules, today),
-            facts.derive(f),
-            {"university_food_ok": trace["university_food_ok"]},
-        )
+def test_evaluate_plan_is_the_rule_pipeline_with_shared_outputs():
+    # Field-by-field equivalence with the original Python rules is pinned by
+    # test_policy_equivalence.py; here: the engine entry point is exactly this pipeline.
+    rules = rf.load_rule_files(RULES_DIR)
+    for i, (f, today, guidance) in enumerate(generate()):
+        if i == 1000:
+            break
+        out, flags = evaluate_rules(active_rules(rules, today), facts.derive(f), {})
         apply_office_answers(out, f, guidance)
         apply_deadlines(out, f, today)
-        assert [r for r in legacy if r["id"] in ids] == out
-        compared += 1
-    assert compared == 6000
+        assert evaluate_plan(f, today, guidance)["requirements"] == out
+        assert set(flags) <= set(rf.FLAGS)
 
 
 # Three-valued logic

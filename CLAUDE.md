@@ -24,9 +24,11 @@ Stack: FastAPI + SQLAlchemy + SQLite backend, Vite + React 19 + TypeScript front
   (resets the demo database; never run during a presentation).
 
 ## Non-negotiable invariants
-1. Verdicts, dates, amounts and citations come only from deterministic Python
-   (`backend/app/services/requirements/engine.py`, money in `services/policy/engine.py`). An LLM may only
-   fill `PlanDraft`-style facts or reword text; it must never add a rule, office, date, number or amount.
+1. Verdicts, dates, amounts and citations come only from deterministic code: validated decision tables
+   (`backend/app/policy_data/usm/rules/*.json`) run by `services/requirements/evaluator.py` over facts from
+   `facts.py`, then the Python output layer (`outputs.py`, `calculators.py`). An LLM may only fill
+   `PlanDraft`-style facts or reword text; it must never add a rule, office, date, number or amount, and
+   student evaluations never call an LLM. Never use eval/exec or format strings on rule data.
 2. Money uses `Decimal` only, `ROUND_HALF_UP` to cents, serialized as strings. No floats in money math.
 3. Every requirement cites a level-1 source (`CITATIONS`) or an applicable, verified level-2 answer.
    If neither exists, the verdict is `ASK`. Never guess a policy outcome.
@@ -45,8 +47,12 @@ Stack: FastAPI + SQLAlchemy + SQLite backend, Vite + React 19 + TypeScript front
 9. RIPPLE never submits anything to Eagle Hub, SOARFIN or any office; it only prepares answers and drafts.
 
 ## Conventions
-- New or changed requirement: `RULES`, `CITATIONS`, `SHORT` and the logic in `services/requirements/engine.py`;
-  tests in `backend/app/tests/test_engine.py`.
+- Policy change: edit the rule's JSON in `app/policy_data/usm/rules/` (format and allowed operators,
+  facts, placeholders, calculators: `services/requirements/rule_format.py`; plan: `docs/POLICY-ENGINE-PLAN.md`).
+  A new kind of input needs a new fact in `facts.py` (rules may only read registered facts). Citations and
+  the stable rule-ID catalog (`CITATIONS`, `RULES`) are in `services/requirements/engine.py`; never rename
+  a rule ID. `test_policy_equivalence.py` pins outputs on 6,000 plans: an intended change updates its
+  digest in the same commit with the reason. Tests: `test_engine.py`, `test_evaluator.py`, `test_rule_format.py`.
 - API routes: `backend/app/main.py`, using `identity`, `event_access`/`document_access`; request models in
   `app/schemas/__init__.py`, response models in `app/schemas/responses.py`; tests in `test_api.py`,
   `test_security_audit.py`, `test_assistant.py`, `test_calendar.py`.
@@ -67,5 +73,8 @@ Stack: FastAPI + SQLAlchemy + SQLite backend, Vite + React 19 + TypeScript front
 - SQLite with `create_all`, no Alembic; documents store absolute file paths.
 - Optional LLM uses OpenRouter (`OPENROUTER_MODEL`, default `openrouter/free`, rate-limited).
 - Calendar feed hides most locations, so "similar" means same kind of event at the same time, not place.
-- Large files: `frontend/app/page.tsx` (~2,600 lines), `requirements/engine.py` (~1,500 lines).
-- No `.gitattributes`: with `core.autocrlf=true` on Windows, Git treats sample PDFs as text.
+- `frontend/app/page.tsx` is ~2,600 lines; no `.gitattributes`, so Windows `autocrlf` treats sample PDFs as text.
+- Kept from the original engine for equivalence (fix deliberately, updating the digest): gratuity of 30%
+  displays as "3E+1%"; unknown `outside_guests`/`money_collected`/`alcohol` add no special-event reason;
+  an office answer's venue scope is ignored when the plan's venue is unknown; feasibility hard-codes the
+  7-day form-approval date.

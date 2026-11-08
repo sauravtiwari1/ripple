@@ -40,42 +40,65 @@ def _equals(actual: Any, expected: Any) -> bool:
     return actual == expected
 
 
-def evaluate_condition(cond: Any, x: Mapping[str, Any], flags: Mapping[str, bool]) -> Truth:
-    if isinstance(cond, rf.Always):
-        return True
-    if isinstance(cond, rf.AllOf):
-        results = [evaluate_condition(c, x, flags) for c in cond.items]
-        if any(r is False for r in results):
+def _all(cond, x, flags) -> Truth:
+    # Kleene AND: any False decides; otherwise any unknown makes it unknown.
+    unknown = False
+    for c in cond.items:
+        r = evaluate_condition(c, x, flags)
+        if r is False:
             return False
-        return None if any(r is None for r in results) else True
-    if isinstance(cond, rf.AnyOf):
-        results = [evaluate_condition(c, x, flags) for c in cond.items]
-        if any(r is True for r in results):
+        unknown = unknown or r is None
+    return None if unknown else True
+
+
+def _any(cond, x, flags) -> Truth:
+    # Kleene OR: any True decides; otherwise any unknown makes it unknown.
+    unknown = False
+    for c in cond.items:
+        r = evaluate_condition(c, x, flags)
+        if r is True:
             return True
-        return None if any(r is None for r in results) else False
-    if isinstance(cond, rf.NotOf):
-        inner = evaluate_condition(cond.item, x, flags)
-        return None if inner is None else not inner
-    if isinstance(cond, rf.FactIs):
-        return _equals(x[cond.fact], cond.value)
-    if isinstance(cond, rf.FactIn):
-        return any(_equals(x[cond.fact], value) for value in cond.values)
-    if isinstance(cond, rf.FactCompare):
-        actual = x[cond.fact]
-        if actual is None:
-            return None
-        actual, limit = Decimal(actual), cond.number
-        return {
-            ">": actual > limit,
-            ">=": actual >= limit,
-            "<": actual < limit,
-            "<=": actual <= limit,
-        }[cond.op]
-    if isinstance(cond, rf.HasActivity):
-        return cond.activity in x["activities"]
-    if isinstance(cond, rf.FlagSet):
-        return flags.get(cond.flag) is True
-    raise TypeError(f"unsupported condition {type(cond).__name__}")
+        unknown = unknown or r is None
+    return None if unknown else False
+
+
+def _not(cond, x, flags) -> Truth:
+    inner = evaluate_condition(cond.item, x, flags)
+    return None if inner is None else not inner
+
+
+def _compare(cond, x, _flags) -> Truth:
+    actual = x[cond.fact]
+    if actual is None:
+        return None
+    actual, limit = Decimal(actual), cond.number
+    if cond.op == ">":
+        return actual > limit
+    if cond.op == ">=":
+        return actual >= limit
+    if cond.op == "<":
+        return actual < limit
+    return actual <= limit
+
+
+_CONDITIONS = {
+    "always": lambda _c, _x, _f: True,
+    "all": _all,
+    "any": _any,
+    "not": _not,
+    "is": lambda c, x, _f: _equals(x[c.fact], c.value),
+    "in": lambda c, x, _f: any(_equals(x[c.fact], v) for v in c.values),
+    "compare": _compare,
+    "has_activity": lambda c, x, _f: c.activity in x["activities"],
+    "flag": lambda c, _x, f: f.get(c.flag) is True,
+}
+
+
+def evaluate_condition(cond: Any, x: Mapping[str, Any], flags: Mapping[str, bool]) -> Truth:
+    handler = _CONDITIONS.get(getattr(cond, "kind", None))
+    if handler is None:
+        raise TypeError(f"unsupported condition {type(cond).__name__}")
+    return handler(cond, x, flags)
 
 
 # Text

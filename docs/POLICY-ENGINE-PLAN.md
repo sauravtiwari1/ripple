@@ -13,7 +13,20 @@ proposes updates. Humans approve changes.** Branch `simplify-assistant`; baselin
 | 2 Decision-table format | Done | `services/requirements/rule_format.py`; 5 real rules in `app/policy_data/usm/rules/` (raffle, gift, apparel, tax, register) validate and round-trip byte-for-byte; all 67,913 legacy strings for those rules match a case (pattern check); 205 tests pass (+60 `test_rule_format.py`, +1 fact test); 6,000 plans still identical; ruff clean |
 | 3 Evaluator | Done | `services/requirements/evaluator.py` + `calculators.py`; legacy output steps split into `apply_office_answers()` / `apply_deadlines()` shared by both engines; the 5 JSON rules match the legacy engine on all 6,000 plans (30,000 rule results, every field, presence and order); 243 tests pass (+38 `test_evaluator.py`); 6,000-plan snapshot still identical; ruff clean |
 | 4 Output layer | Done | `services/requirements/outputs.py` holds every post-rule calculation (office answers, calendar/business/after-event deadlines, feasibility, offices, Decimal money buckets), moved byte-for-byte; `finish()` is the single entry used by both engines; `evaluator.evaluate_plan_from_rules()` is the full rule-driven pipeline in `evaluate_plan()`'s shape; 275 tests pass (+32 `test_outputs.py`); 6,000 plans identical; ruff clean |
-| 5 Migration | Next | — |
+| 5 Migration | Done | All 23 rules are JSON decision tables (44 cases); each rule alone and all together matched the legacy engine on every field of 6,000 plans; the harness caught 3 planted bugs; legacy Python rules removed (`engine.py` 1,366 → ~525 lines); `test_policy_equivalence.py` pins the legacy output digest; 280 backend tests pass; all 14 Playwright browser tests (full 7-step demo, offline, accessibility, roles) pass against the new engine |
+| 6 Storage and versioning | Next | — |
+
+**Phase 5 notes.** Migration used a per-rule switch inside `evaluate_plan` (commit `d432326` keeps
+it with the legacy code for reference): switched rules came from the tables while legacy code still
+supplied flags for unswitched setters. Food stayed one rule ID with 12 labelled cases (stable ID for
+tasks, office answers, Eagle Hub and the UI). Effective dates come from each source's version
+(P-Card manual 2024-06-07, Food Purchase Form 2025-09-07, Purchasing 101 2026-03-01, LSI manual
+2026-05-13); undated LSI/SGA pages use 2026-08-01, the start of the academic year they govern. All
+are on or before the earliest "today" used anywhere (2026-11-03). Speed: 506 µs per evaluation vs
+172 µs for the original Python (best of 3, 6,000 plans), after switching condition dispatch from an
+`isinstance` chain to a table; the calendar suggestion evaluates at most ~15 dates (~8 ms).
+`policy_rules.definition` in the seed still describes the Python evaluator; Phase 6 replaces it with
+the stored rule versions.
 
 **Phase 4 notes.** Downstream modules (`assistant/package.py`, `workflow/engine.py`,
 `documents/packet.py`) were audited: they react only to generic outcome fields (verdict, money
