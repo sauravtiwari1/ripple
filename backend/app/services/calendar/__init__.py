@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from app.db import DATA
+from app.services import evaluation_guard
 
 log = logging.getLogger("ripple.calendar")
 CENTRAL = ZoneInfo("America/Chicago")
@@ -135,6 +136,7 @@ def parse_ics(text: str) -> list[dict]:
 
 def refresh(url: str = FEED_URL) -> dict:
     """Download the feed and replace the local copy. Keeps the old copy if anything fails."""
+    evaluation_guard.assert_outside_evaluation("A campus calendar download")
     with httpx.Client(timeout=30, follow_redirects=True) as client:
         r = client.get(url, headers={"User-Agent": "RIPPLE student-org prototype (daily refresh)"})
     r.raise_for_status()

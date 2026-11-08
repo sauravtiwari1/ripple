@@ -14,6 +14,7 @@ from functools import cache
 from pathlib import Path
 
 from app.schemas import QuoteFacts
+from app.services import evaluation_guard
 from app.services.policy import rule_store
 from app.services.requirements import rule_format as rf
 from app.services.requirements.calculators import joined, money  # noqa: F401  (re-exported)
@@ -531,6 +532,7 @@ def evaluate_plan(
     the rule store (services/policy/rule_store.py). Nothing here calls a model, the network, or
     anything random.
     """
-    if rules is None:
-        rules = rule_store.current_rules()
-    return evaluate_plan_from_rules(f, today, guidance, rules)
+    with evaluation_guard.evaluation_only():
+        if rules is None:
+            rules = rule_store.current_rules()
+        return evaluate_plan_from_rules(f, today, guidance, rules)

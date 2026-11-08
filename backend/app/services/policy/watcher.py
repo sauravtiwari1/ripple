@@ -32,6 +32,7 @@ import httpx
 from sqlalchemy import select
 
 from app.models import PolicyReviewTask, PolicyRule, PolicySourceSnapshot
+from app.services import evaluation_guard
 from app.services.policy import rule_store
 from app.services.requirements import rule_format as rf
 from app.services.requirements.engine import CITATIONS
@@ -74,6 +75,7 @@ def watched_urls() -> dict[str, list[str]]:
 
 
 def http_fetcher(url: str) -> Page:
+    evaluation_guard.assert_outside_evaluation("A source page download")
     if url not in watched_urls():
         return Page(error="not a cited source URL")
     try:

@@ -5,6 +5,7 @@ package lines. Verdicts, dates, amounts, and sources always come from the engine
 Without OPENROUTER_API_KEY, or with RIPPLE_OFFLINE=1, nothing is sent anywhere.
 """
 
+import contextvars
 import os
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
@@ -12,6 +13,7 @@ from datetime import date
 
 from pydantic import BaseModel, Field
 
+from app.services import evaluation_guard
 from app.services.assistant.parser import PlanDraft
 from app.services.security.documents import redact
 
@@ -65,7 +67,9 @@ def within(seconds: float, fn, *args):
     """fn(*args), or TooSlow if it takes longer than `seconds` of wall-clock time."""
     if seconds <= 0:
         raise TooSlow("no time left")
-    future = _POOL.submit(fn, *args)
+    evaluation_guard.assert_outside_evaluation("A hosted-model call")
+    # The copied context carries the evaluation marker into the worker thread.
+    future = _POOL.submit(contextvars.copy_context().run, fn, *args)
     try:
         return future.result(timeout=seconds)
     except FutureTimeout:
@@ -78,6 +82,7 @@ def model() -> str:
 
 
 def _client():
+    evaluation_guard.assert_outside_evaluation("A hosted-model call")
     import instructor
     from openai import OpenAI
 

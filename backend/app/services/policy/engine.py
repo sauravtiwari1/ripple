@@ -7,7 +7,9 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from app.schemas import QuoteFacts
+from app.services.policy import rule_store
 from app.services.requirements.engine import RULES, evaluate_plan, food_route
+from app.services.requirements.evaluator import active_rules
 
 D = Decimal
 
@@ -75,7 +77,10 @@ def budget(f: QuoteFacts):
 
 
 def evaluate(f: QuoteFacts, today: date, guidance=None, changed_fields=None):
-    plan = evaluate_plan(f, today, guidance)
+    """A student's analysis: deterministic, offline, no model. The same facts, date and rule
+    versions (recorded in telemetry) always give the same answer."""
+    rules = rule_store.current_rules()
+    plan = evaluate_plan(f, today, guidance, rules)
     return {
         "budget": budget(f),
         "requirements": plan["requirements"],
@@ -93,5 +98,8 @@ def evaluate(f: QuoteFacts, today: date, guidance=None, changed_fields=None):
             "llm_calls": 0,
             "llm_tokens": 0,
             "engine": "deterministic_python",
+            # Everything the answer depends on besides the facts: reproducible from these alone.
+            "evaluated_on": today.isoformat(),
+            "rule_versions": {r.id: r.version for r in active_rules(rules, today)},
         },
     }

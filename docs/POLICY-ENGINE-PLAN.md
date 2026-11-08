@@ -19,7 +19,8 @@ proposes updates. Humans approve changes.** Branch `simplify-assistant`; baselin
 | 8 Policy watcher | Done | `services/policy/watcher.py`: reads every cited URL (13 pages: HTML and PDF), normalizes and fingerprints the text, diffs sentences against the last readable snapshot, scores each cited passage by word-sequence coverage, and opens `policy_review_tasks` naming the sources and the rules that cite them; new `policy_source_snapshots`; reviewer API (`/api/policy/sources`, `/check`, `/review-tasks/{id}/close`) and a Source changes view at `/policy`; never touches rule versions, never calls an LLM; 347 backend tests pass (+13 `test_policy_watcher.py`); 16/16 Playwright tests pass; ruff, ESLint, typecheck clean |
 | 9 LLM proposals | Done | `services/policy/proposals.py`: asked only from an open source-change task or a reviewer's written request; sends the rule in effect, the format's closed vocabulary and the public passages / changed sentences directly (no retrieval index), with document text fenced and escaped; strict structured answer (`proposal` with full definition and verbatim quotes, `no_change`, `needs_new_fact`, `cannot_express`, plus ambiguities); every request recorded in `policy_proposals` (prompt digest, what was sent, model, outcome or error); never creates a draft or touches a rule; off without a key or offline; 10 per hour; AI proposals on the rule page and "Ask AI to draft" on source-change tasks; 359 backend tests pass (+12 `test_policy_proposals.py`); 16/16 Playwright tests pass |
 | 10 Validate AI proposals | Done | `services/policy/proposal_checks.py` checks every proposal deterministically on arrival and again before drafting: blocking problems (format, unknown facts/operators, IDs, code-like text, quotes not in the text sent, stale rule or sources, deadline moved across the event, broken rule set, non-changes) and warnings the reviewer must acknowledge (unquoted numbers, less strict verdicts, removed cases, order/primary source/new sources, ambiguities, instruction-like quotes, lifecycle keys); a passing proposal becomes an AI-authored draft (`ai:<model>`), which only a named person can approve after the impact preview; live OpenRouter model `stealth/crouton-alpha` configured locally (git-ignored `.env`); 386 backend tests pass (+27); 16/16 Playwright tests pass (offline backend) |
-| 11 AI-free evaluation guarantee | Next | — |
+| 11 AI-free evaluation guarantee | Done | `services/evaluation_guard.py`: `evaluate_plan()` runs inside `evaluation_only()`; the hosted-model client (and its worker threads), the watcher's page download and the calendar download refuse to run inside it; every analysis records `evaluated_on` and the `rule_versions` it used; tests prove no evaluation module reaches a model or network library (transitive import walk), every student route answers identically with a key set and all sockets blocked, and 300 plans give byte-identical answers in fresh processes with different hash seeds, with and without a key; both kinds of planted violation are caught; 395 backend tests pass (+5); 16/16 Playwright tests pass |
+| 12 Tests and acceptance | Next | — |
 
 **Phase 10 notes.** Live runs with `stealth/crouton-alpha` (OpenRouter, free, 1M context) on the
 SGA close-out sentence: (1) "two weeks" → "five business days following the event": the model
@@ -43,6 +44,30 @@ parser on failure), so the Playwright suite must run against an offline backend 
 `RIPPLE_ASSISTANT_AI=0` keeps the assistant on the built-in parser while proposals still use the key.
 Stealth models may log prompts; policy proposals send only public policy text, but the student
 assistant sends (redacted) event descriptions.
+
+**Phase 11 notes.** Student-facing routes that evaluate a plan: event view (analysis + calendar
+heads-up, which reads only the saved local calendar copy), analyze, simulate, compile/download
+packet, replay and the year-over-year comparison; all go through `policy.engine.evaluate()` or
+`requirements.engine.evaluate_plan()`. Three layers of proof in `test_ai_free_evaluation.py`:
+(1) structure: a transitive AST walk from `policy.engine`, `requirements.engine` and
+`workflow.engine` finds no import of `assistant.llm`, `policy.proposals`/`proposal_checks`/`watcher`,
+`calendar`, `extraction.provider`, or httpx/requests/urllib/http/socket/openai/instructor/anthropic;
+(2) runtime: with `OPENROUTER_API_KEY` set, online mode on and `socket.connect`/`create_connection`/
+`getaddrinfo` and the model client patched to fail and record, the whole student journey (including
+replay and comparison) makes zero attempts and returns the same answers as without a key; the guard
+makes any future outbound call inside an evaluation raise `OutboundCallDuringEvaluation`;
+(3) repeatability: 300 seeded plans hash identically here and in three fresh processes
+(`PYTHONHASHSEED` 0, 4242, 17; one with a key), each seeding its own database from the rule files,
+with sockets blocked. Mutation check: planting an AI-client import in `policy/engine.py` fails (1);
+planting a model call inside an evaluation fails (2) with the guard's error. Each analysis now records
+`telemetry.evaluated_on` and `telemetry.rule_versions` ({rule_id: version}), which with the stored
+facts is everything needed to reproduce it (`evaluate_plan` output and the golden digest are unchanged).
+
+**Open item (raised by the user, for later): the student assistant and the AI.** With
+`stealth/crouton-alpha` every student message hits the 8 s cap and is answered by the built-in
+parser, so the assistant gains nothing from the AI and adds a wait. Options: `RIPPLE_ASSISTANT_AI=0`
+(policy AI only), a faster `OPENROUTER_MODEL` for the assistant, or answer-first-then-refine. Decide
+before the pitch.
 
 **AI time budgets (after Phase 10).** OpenRouter kept slow calls open past the HTTP client's
 25 s timeout (61 s measured), so hosted calls now run in a small worker pool with a wall-clock limit
