@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { FileCheck2, LockKeyhole, UploadCloud } from "lucide-react";
-import type { EventView, Task } from "./types";
+import { taskStatus, type EventView, type Task } from "./types";
 export default function TaskDetail({
   task,
   event,
@@ -31,7 +31,7 @@ export default function TaskDetail({
     <>
       <h2>{task.title}</h2>
       <span className={`task-status ${task.status.toLowerCase()}`}>
-        {task.status.replaceAll("_", " ")}
+        {taskStatus(task.status)}
       </span>
       <p className="modal-lead">{task.required_evidence}</p>
       <div className="source-card">
@@ -39,7 +39,11 @@ export default function TaskDetail({
           {task.office ? `${task.office} · ` : ""}prepared by{" "}
           {task.assigned_user_id || task.owner_role}
         </b>
-        <p>{task.due_date ? `Due ${task.due_date}` : "No set date"}</p>
+        <p>
+          {task.due_date
+            ? `Due ${new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(new Date(task.due_date + "T12:00:00"))}`
+            : "No set date"}
+        </p>
       </div>
       <h3>Prerequisites</h3>
       <div className="task-prerequisites">
@@ -48,9 +52,9 @@ export default function TaskDetail({
             const dependency = event.tasks.find((t) => t.id === id);
             return (
               <p key={id}>
-                <FileCheck2 size={14} />
+                <FileCheck2 size={14} aria-hidden="true" />
                 {dependency?.title}
-                <span>{dependency?.status.replaceAll("_", " ")}</span>
+                <span>{dependency ? taskStatus(dependency.status) : null}</span>
               </p>
             );
           })
@@ -67,7 +71,7 @@ export default function TaskDetail({
                 : "Supporting evidence"}
             </h3>
             <label className="evidence-upload">
-              <UploadCloud size={19} />
+              <UploadCloud size={19} aria-hidden="true" />
               <span>Upload a PDF</span>
               <input
                 aria-label="Upload task evidence"
@@ -131,7 +135,7 @@ export default function TaskDetail({
                     onTransition(task.id, "COMPLETED", Number(evidenceId))
                   }
                 >
-                  <LockKeyhole size={12} />
+                  <LockKeyhole size={12} aria-hidden="true" />
                   Record office approval
                 </button>
               )}

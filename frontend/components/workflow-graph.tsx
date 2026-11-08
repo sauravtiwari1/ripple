@@ -36,6 +36,7 @@ import {
   Wallet,
 } from "lucide-react";
 import {
+  taskStatus,
   verdictLabel,
   verdictTone,
   type EventView,
@@ -74,57 +75,55 @@ type CardData = {
   onOpen: () => void;
 };
 type CardNode = Node<CardData>;
-const label = (status: string) => status.replaceAll("_", " ");
+const label = taskStatus;
 function Card({ data }: NodeProps<CardNode>) {
   const Icon = icons[data.kind] || GitBranch;
   return (
-    <div
-      className={`graph-card ${data.kind === "root" ? "root-node" : ""}`}
-      role="button"
-      tabIndex={0}
-      aria-label={data.title}
-      onClick={data.onOpen}
-      onKeyDown={(ev) => {
-        if (ev.key === "Enter" || ev.key === " ") {
-          ev.preventDefault();
-          data.onOpen();
-        }
-      }}
-    >
+    <div className="graph-node">
       <Handle type="target" position={Position.Top} />
-      <div className="graph-card-top">
-        <span className={`node-icon ${data.tone}`}>
-          <Icon size={15} />
-        </span>
-        <span className={`status-tag ${data.tone}`}>{data.label}</span>
-      </div>
-      <strong>{data.title}</strong>
-      <p>{data.subtitle}</p>
-      {data.kind !== "root" && (
-        <div className="node-footer">
-          {data.status === "ANSWERED" || data.status === "COMPLETED" ? (
-            <Check size={12} />
-          ) : (
-            <CircleHelp size={12} />
-          )}
-          <span>
-            {data.footer ??
-              (data.task ? "Open task & prerequisites" : "Source & next step")}
+      <button
+        type="button"
+        className={`graph-card ${data.kind === "root" ? "root-node" : ""}`}
+        aria-label={data.title}
+        onClick={data.onOpen}
+      >
+        <span className="graph-card-top">
+          <span className={`node-icon ${data.tone}`}>
+            <Icon size={15} aria-hidden="true" />
           </span>
-          <ArrowUpRight size={12} />
-        </div>
-      )}
+          <span className={`status-tag ${data.tone}`}>{data.label}</span>
+        </span>
+        <strong>{data.title}</strong>
+        <span className="graph-sub">{data.subtitle}</span>
+        {data.kind !== "root" && (
+          <span className="node-footer">
+            {data.status === "ANSWERED" || data.status === "COMPLETED" ? (
+              <Check size={12} aria-hidden="true" />
+            ) : (
+              <CircleHelp size={12} aria-hidden="true" />
+            )}
+            <span>
+              {data.footer ??
+                (data.task
+                  ? "Open task & prerequisites"
+                  : "Source & next step")}
+            </span>
+            <ArrowUpRight size={12} aria-hidden="true" />
+          </span>
+        )}
+      </button>
       <Handle type="source" position={Position.Bottom} />
     </div>
   );
 }
 const nodeTypes = { card: Card };
 const rank: Record<string, number> = {
-  NOT_WITH_FUNDS: 0,
-  ASK: 1,
-  ACTION: 2,
-  ANSWERED: 3,
-  INFO: 4,
+  NOT_ALLOWED: 0,
+  NOT_WITH_FUNDS: 1,
+  ASK: 2,
+  ACTION: 3,
+  ANSWERED: 4,
+  INFO: 5,
 };
 const shortDate = (d: string) =>
   new Date(d + "T12:00:00").toLocaleDateString("en-US", {
@@ -171,13 +170,14 @@ function GraphCanvas({
       style: {
         stroke:
           tone === "fail"
-            ? "#d39a5f"
+            ? "var(--red-9)"
             : tone === "unknown"
-              ? "#8ea3c4"
+              ? "var(--blue-9)"
               : tone === "pass"
-                ? "#6e9c4d"
-                : "#b8b06a",
-        strokeWidth: 1.6,
+                ? "var(--green-9)"
+                : "var(--gold-mark)",
+        strokeOpacity: 0.75,
+        strokeWidth: 1.5,
       },
     });
     const edges: Edge[] = [];
@@ -341,9 +341,10 @@ function GraphCanvas({
       nodesConnectable={false}
       nodesFocusable={false}
       edgesFocusable={false}
+      colorMode="light"
       aria-label="Policy workflow graph"
     >
-      <Background color="#cad7b6" gap={19} size={1} />
+      <Background color="#d0d0d0" gap={20} size={1.2} />
       <Controls showInteractive={false} />
     </ReactFlow>
   );

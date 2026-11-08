@@ -1,3 +1,4 @@
+import asyncio
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -10,7 +11,7 @@ from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, Up
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
-from sqlalchemy import and_, delete, or_, select
+from sqlalchemy import and_, delete, or_, select, update
 
 from app.auth import COOKIE, digest, document_access, event_access, identity, issue, member
 from app.db import DATA, Base, engine, get_db
@@ -36,6 +37,7 @@ from app.schemas import (
     AssistantRequest,
     DemoSession,
     EventCreate,
+    EventRename,
     FactUpdate,
     GuidanceCreate,
     QuoteFacts,
@@ -49,13 +51,14 @@ from app.schemas.responses import (
     TaskResponse,
 )
 from app.seed import DEMO_USERS, SAMPLES, SCENARIO_DATE, initialize
+from app.services import calendar as campus_calendar
 from app.services.assistant import llm
 from app.services.assistant.package import apply_wording, build_package
 from app.services.assistant.parser import local_parse, merge
 from app.services.documents.packet import compile_packet
 from app.services.extraction.parser import extract_pdf
 from app.services.policy.engine import evaluate
-from app.services.requirements.engine import LEVELS, RULES, applicable
+from app.services.requirements.engine import LEVELS, RULES, applicable, evaluate_plan, joined
 from app.services.security.documents import MAX_UPLOAD, inspect_pdf, safe_filename, validate_pdf
 from app.services.workflow.engine import audit, invalidate, recalculate, sync_tasks
 
@@ -68,7 +71,15 @@ async def lifespan(app):
         initialize()
     else:
         Base.metadata.create_all(engine)
+    # Eagle Hub's public calendar: refreshed on start if a day old, then daily at a set time.
+    refresher = (
+        asyncio.create_task(campus_calendar.keep_fresh())
+        if campus_calendar.auto_refresh()
+        else None
+    )
     yield
+    if refresher:
+        refresher.cancel()
 
 
 app = FastAPI(
@@ -192,6 +203,50 @@ def analyze(db, event, changed=None):
     return result
 
 
+def keep_reasons(db, event):
+    """Why an event must stay. A mistaken, empty event has no reasons and can be deleted."""
+    reasons = []
+    if db.scalar(select(Document.id).where(Document.event_id == event.id).limit(1)):
+        reasons.append("uploaded documents")
+    if db.scalar(select(Guidance.id).where(Guidance.event_id == event.id).limit(1)):
+        reasons.append("recorded answers")
+    if db.scalar(
+        select(WorkflowTask.id)
+        .where(WorkflowTask.event_id == event.id, WorkflowTask.status == "COMPLETED")
+        .where(WorkflowTask.key != "facts")
+        .limit(1)
+    ):
+        reasons.append("recorded approvals")
+    if db.scalar(select(EventInstance.id).where(EventInstance.previous_id == event.id).limit(1)):
+        reasons.append("a next-year plan built from it")
+    return reasons
+
+
+def calendar_heads_up(db, event, plan, analysis):
+    """Similar campus events at the same time, from Eagle Hub's public calendar. Only a
+    heads-up: it doesn't touch the verdict. When the date has to move anyway, its suggested
+    date is the first one that meets the deadlines and avoids similar events, so the answer
+    offers one date to move to, not two."""
+    earliest = (
+        date.fromisoformat(analysis["feasibility"]["earliest_feasible_date"])
+        if analysis["feasibility"]["status"] == "NOT_FEASIBLE_AS_PLANNED"
+        and analysis["feasibility"].get("earliest_feasible_date")
+        else None
+    )
+    guidance = visible_guidance(db, event.org_id)
+
+    def date_works(day):
+        check = evaluate_plan(plan.model_copy(update={"event_date": day}), SCENARIO_DATE, guidance)
+        return check["feasibility"]["status"] != "NOT_FEASIBLE_AS_PLANNED" and not any(
+            r["late"] for r in check["requirements"]
+        )
+
+    org = db.get(Organization, event.org_id)
+    return campus_calendar.heads_up(
+        plan, event.name, org.name if org else "", SCENARIO_DATE, date_works, earliest
+    )
+
+
 def event_view(db, event, user):
     analysis = analyze(db, event)
     tasks = list(
@@ -259,6 +314,8 @@ def event_view(db, event, user):
             )
         ],
         "package": build_package(analysis, f.data),
+        "calendar": calendar_heads_up(db, event, plan, analysis),
+        "can_delete": not keep_reasons(db, event),
         "packet_completeness": round(completed / max(1, len(tasks)) * 100),
         "scenario_date": str(SCENARIO_DATE),
     }
@@ -360,6 +417,52 @@ def create(body: EventCreate, user=Depends(identity), db=Depends(get_db)):
     return view
 
 
+PLACEHOLDER_NAMES = {"new event", "new student event"}
+
+
+@app.post("/api/events/{event_id}/rename", response_model=EventResponse)
+def rename_event(event_id: int, body: EventRename, user=Depends(identity), db=Depends(get_db)):
+    event, _ = event_access(db, user, event_id, True)
+    name = " ".join(body.name.split())
+    if not name:
+        raise HTTPException(422, "Give the event a name.")
+    if name != event.name:
+        audit(db, event, user, "event_renamed", {"from": event.name, "to": name})
+        event.name = name
+    view = event_view(db, event, user)
+    db.commit()
+    return view
+
+
+@app.delete("/api/events/{event_id}", status_code=204)
+def delete_event(event_id: int, user=Depends(identity), db=Depends(get_db)):
+    """Removes an event created by mistake. Events with records are kept for future officers."""
+    event, _ = event_access(db, user, event_id, True)
+    reasons = keep_reasons(db, event)
+    if reasons:
+        raise HTTPException(
+            409, f"This event has {joined(reasons)}, so it stays on record for future officers."
+        )
+    task_ids = select(WorkflowTask.id).where(WorkflowTask.event_id == event.id)
+    db.execute(delete(TaskEvidence).where(TaskEvidence.task_id.in_(task_ids)))
+    db.execute(delete(WorkflowTask).where(WorkflowTask.event_id == event.id))
+    db.execute(delete(EventFacts).where(EventFacts.event_id == event.id))
+    # The trail survives the event: earlier lines are detached and the deletion is logged.
+    db.execute(update(AuditEvent).where(AuditEvent.event_id == event.id).values(event_id=None))
+    db.add(
+        AuditEvent(
+            org_id=event.org_id,
+            event_id=None,
+            user_id=user["id"],
+            action="event_deleted",
+            detail={"event_id": event.id, "name": event.name},
+        )
+    )
+    db.delete(event)
+    db.commit()
+    return Response(status_code=204)
+
+
 @app.get("/api/events/{event_id}", response_model=EventResponse)
 def get_event(event_id: int, user=Depends(identity), db=Depends(get_db)):
     event, _ = event_access(db, user, event_id)
@@ -430,6 +533,10 @@ def assistant(event_id: int, body: AssistantRequest, user=Depends(identity), db=
             meta["note"] = "The online assistant was unavailable, so RIPPLE read it directly."
     if draft is None:
         draft = local_parse(body.text, SCENARIO_DATE)
+    if draft.event_name and event.name.strip().lower() in PLACEHOLDER_NAMES:
+        name = " ".join(draft.event_name.split())[:120]
+        audit(db, event, user, "event_renamed", {"from": event.name, "to": name, "by": "assistant"})
+        event.name = name
     facts = db.get(EventFacts, event.id).data
     planned = QuoteFacts.model_validate(merge(facts, draft))
     update_facts(db, event, user, FactUpdate(facts=planned, confirmed=False))
@@ -986,7 +1093,7 @@ def comparison(event_id: int, user=Depends(identity), db=Depends(get_db)):
 def record_guidance(
     event_id: int, body: GuidanceCreate, user=Depends(identity), db=Depends(get_db)
 ):
-    event, _ = event_access(db, user, event_id, True)
+    event, m = event_access(db, user, event_id, True)
     if body.topic not in RULES:
         raise HTTPException(422, "Unknown requirement topic.")
     if body.level == 2 and not body.office:
@@ -995,6 +1102,30 @@ def record_guidance(
         doc = document_access(db, user, body.evidence_document_id)
         if doc.org_id != event.org_id:
             raise HTTPException(403, "Evidence must belong to this organization.")
+    # The same answer from the same office, saved again, updates the one already kept
+    # instead of adding a second copy to Knowledge.
+    same = db.scalar(
+        select(Guidance).where(
+            Guidance.org_id == event.org_id,
+            Guidance.topic == body.topic,
+            Guidance.level == body.level,
+            Guidance.office == body.office,
+            Guidance.question == body.question,
+            Guidance.answer == body.answer,
+        )
+    )
+    if same:
+        same.scope = body.scope.model_dump(mode="json")
+        same.lead_days = body.lead_days
+        if body.evidence_document_id is not None:
+            same.evidence_document_id = body.evidence_document_id
+        if m.role == "advisor" and body.level in (2, 3) and not same.verified_by:
+            same.verified_by = user["id"]
+            audit(db, event, user, "knowledge_verified", {"guidance_id": same.id})
+        audit(db, event, user, "knowledge_updated", {"guidance_id": same.id})
+        view = event_view(db, event, user)
+        db.commit()
+        return view
     g = Guidance(
         org_id=event.org_id,
         event_id=event.id,
@@ -1010,10 +1141,15 @@ def record_guidance(
         visibility="org",
         valid_until=next_fiscal_year_start(SCENARIO_DATE) if body.level == 2 else None,
         fictional=body.fictional,
+        # The advisor is the verifier: their own office answer or outcome counts as verified.
+        # Answers students record still wait for the advisor.
+        verified_by=user["id"] if m.role == "advisor" and body.level in (2, 3) else None,
     )
     db.add(g)
     db.flush()
     audit(db, event, user, "knowledge_recorded", {"guidance_id": g.id, "level": g.level})
+    if g.verified_by:
+        audit(db, event, user, "knowledge_verified", {"guidance_id": g.id})
     view = event_view(db, event, user)
     db.commit()
     return view
@@ -1035,8 +1171,6 @@ def verify_guidance(guidance_id: int, user=Depends(identity), db=Depends(get_db)
         raise HTTPException(
             409, "A recollection can't be verified. Record the office's written answer instead."
         )
-    if g.recorded_by == user["id"]:
-        raise HTTPException(409, "Someone other than the person who recorded it must verify it.")
     g.verified_by = user["id"]
     event = db.get(EventInstance, g.event_id) if g.event_id else None
     if event:

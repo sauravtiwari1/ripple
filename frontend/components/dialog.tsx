@@ -70,7 +70,7 @@ export default function Dialog({
         onClick={onClose}
         autoFocus
       >
-        <X size={20} />
+        <X size={20} aria-hidden="true" />
       </button>
       {children}
     </dialog>

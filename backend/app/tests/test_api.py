@@ -21,12 +21,12 @@ def view(c):
     return r.json()
 
 
-def confirm(c):
+def confirm(c, **changes):
     e = view(c)
     r = c.post(
         E + "/simulate",
         json={
-            "facts": e["facts"],
+            "facts": {**e["facts"], **changes},
             "confirmed": True,
             "expected_revision": e["revision"],
         },
@@ -60,7 +60,14 @@ def test_production_disables_demo(client, monkeypatch):
 
 def test_quote_parse_and_provenance(client):
     e = view(client)
-    assert e["analysis"]["budget"]["total"] == "725.40"
+    # A caterer's quote prices the food. Shirts are planned but not priced yet, so the total
+    # waits for them instead of guessing. Gift cards need no price: university money can't buy them.
+    assert e["facts"]["food_amount"] == "260.00"
+    assert e["facts"]["apparel_amount"] is None and e["facts"]["gift_card_amount"] is None
+    assert e["analysis"]["budget"]["gratuity"] == "57.20"
+    assert e["analysis"]["budget"]["total"] is None
+    assert e["analysis"]["budget"]["so_far"] == "335.40"
+    assert e["analysis"]["budget"]["missing"] == ["apparel_amount"]
     assert e["facts"]["contract_terms"] is True
     assert e["provenance"][0]["page"] == 1
     assert e["provenance"][0]["bbox"]
@@ -82,13 +89,17 @@ def test_upload_extract_and_persist(client):
     doc = r.json()
     assert doc["path"] is None
     assert client.post(E + f"/extract?document_id={doc['id']}").status_code == 200
-    assert view(client)["analysis"]["budget"]["total"] == "725.40"
+    assert view(client)["facts"]["food_amount"] == "260.00"
+    assert view(client)["facts"]["sales_tax"] == "18.20"
 
 
 def test_simulate_persists_without_llm(client):
     e = view(client)
     facts = e["facts"]
     facts["food_amount"] = "190.00"
+    # The officer adds prices from the other vendors.
+    facts["apparel_amount"] = "340.00"
+    facts["gift_card_amount"] = "50.00"
     r = client.post(
         E + "/simulate",
         json={"facts": facts, "confirmed": False, "expected_revision": e["revision"]},
@@ -126,8 +137,9 @@ def test_cross_org_forbidden(client):
 def test_incoming_handover_permissions(client):
     login(client, "rha-incoming")
     assert client.get(E + "/playbook").status_code == 200
-    assert client.get("/api/documents/2").status_code == 403
-    assert client.get("/api/documents/2/download").status_code == 403
+    # Document 1 is last year's restricted receipt.
+    assert client.get("/api/documents/1").status_code == 403
+    assert client.get("/api/documents/1/download").status_code == 403
     e = view(client)
     assert client.post(E + "/simulate", json={"facts": e["facts"]}).status_code == 403
     assert client.post(E + "/replay").status_code == 200
@@ -155,14 +167,14 @@ def test_untrusted_headers_cannot_elevate(client):
 
 def test_workflow_dependencies(client):
     e = view(client)
-    t = task(e, "tax")
+    t = task(e, "apparel")
     assert t["status"] == "BLOCKED"
     assert (
         client.post(E + f"/tasks/{t['id']}/transition", json={"status": "IN_PROGRESS"}).status_code
         == 409
     )
     e = confirm(client)
-    t = task(e, "tax")
+    t = task(e, "apparel")
     assert (
         client.post(E + f"/tasks/{t['id']}/transition", json={"status": "IN_PROGRESS"}).status_code
         == 200
@@ -183,8 +195,10 @@ def upload_evidence(client, root=E):
 
 
 def test_office_approval_is_recorded_never_granted(client):
-    e = confirm(client)
+    # With the food moved to Eagle Dining, university money needs Procurement's approval.
+    e = confirm(client, food_source="eagle_dining")
     t = task(e, "food")
+    assert t["task_type"] == "official"
     url = E + f"/tasks/{t['id']}/transition"
     assert client.post(url, json={"status": "COMPLETED"}).status_code == 409
     login(client, "rha-advisor")
@@ -195,7 +209,8 @@ def test_office_approval_is_recorded_never_granted(client):
     assert r.status_code == 200, r.text
     assert r.json()["message"] == "Office approval recorded"
     e = view(client)
-    assert e["analysis"]["feasibility"]["money"]["cleared"] == "317.20"
+    # The quote's 22% gratuity belongs to the outside caterer, not to Eagle Dining.
+    assert e["analysis"]["feasibility"]["money"]["cleared"] == "260.00"
     question = task(e, "inflatable")
     assert (
         client.post(
@@ -220,6 +235,9 @@ def test_internal_review_distinction_and_invalidation(client):
     e = view(client)
     facts = e["facts"]
     facts["food_amount"] = "190.00"
+    # The officer adds prices from the other vendors.
+    facts["apparel_amount"] = "340.00"
+    facts["gift_card_amount"] = "50.00"
     r = client.post(E + "/simulate", json={"facts": facts, "confirmed": False})
     assert r.status_code == 200
     assert task(r.json(), "advisor")["status"] != "COMPLETED"
@@ -318,6 +336,22 @@ def test_safe_pdf_packet_and_permissions(client):
         assert "manifest.json" in z.namelist()
 
 
+def test_packet_drafts_only_the_emails_the_plan_needs(client):
+    def emails():
+        assert client.post(E + "/compile-packet").status_code == 200
+        with zipfile.ZipFile(io.BytesIO(client.get(E + "/packet").content)) as z:
+            return {n: z.read(n).decode() for n in z.namelist() if n.endswith(".txt")}
+
+    outside = emails()
+    assert "first right of refusal" in outside["food_request.txt"]
+    # Nothing on this quote is payable with university money, so no tax/gratuity email.
+    assert "vendor_correction.txt" not in outside
+    confirm(client, food_source="eagle_dining")
+    eagle = emails()
+    assert "through Eagle Dining" in eagle["food_request.txt"]
+    assert "first right of refusal" not in eagle["food_request.txt"]
+
+
 def test_upload_validation_and_sensitive_rejection(client):
     assert (
         client.post(
@@ -392,8 +426,34 @@ def test_demo_reset(client):
     confirm(client)
     assert client.post("/api/demo/reset").status_code == 200
     login(client, "rha-treasurer")
-    assert view(client)["analysis"]["budget"]["total"] == "725.40"
-    assert not view(client)["confirmed"]
+    # The demo starts as a new event: no plan and no quote, only last year's knowledge.
+    e = view(client)
+    assert e["name"] == "New event"
+    assert e["facts"]["food_amount"] is None
+    assert e["facts"]["event_date"] is None and e["facts"]["activities"] == []
+    assert [d["category"] for d in e["documents"]] == ["historical_receipt"]
+    assert e["package"]["status"] == "INCOMPLETE"
+    assert not e["confirmed"]
+    # The first message describes it and names it.
+    body = client.post(
+        E + "/assistant",
+        json={
+            "text": "Fall Fest Carnival on the lawn Dec 2 at 6 pm, about 120 students and "
+            "families. Food from Pine & Plate, free t-shirts, gift card prizes and a bounce "
+            "house. It's a larger event paid with SGA funds."
+        },
+    ).json()
+    assert body["view"]["name"] == "Fall Fest Carnival"
+    assert body["view"]["facts"]["start_time"] == "18:00"
+    assert body["package"]["status"] == "NOT_FEASIBLE_AS_PLANNED"
+    assert body["package"]["earliest_date"] == "2026-12-07"
+    # Then the caterer's quote: its prices come in, and the officer's plan stays.
+    e = client.post(E + "/demo-quote").json()
+    assert e["facts"]["food_amount"] == "260.00"
+    assert e["facts"]["vendor"]["name"] == "Pine & Plate Demo Catering"
+    assert e["facts"]["event_date"] == "2026-12-02"
+    assert e["facts"]["funding_source"] == "sga"
+    assert e["analysis"]["budget"]["so_far"] == "335.40"
 
 
 def test_new_officer_can_handle_new_evidence_but_not_prior_receipt(client):
@@ -412,10 +472,10 @@ def test_new_officer_can_handle_new_evidence_but_not_prior_receipt(client):
     )
     assert r.status_code == 200, r.text
     assert client.get(f"/api/documents/{r.json()['id']}/download").status_code == 200
-    assert client.get("/api/documents/2/download").status_code == 403
+    assert client.get("/api/documents/1/download").status_code == 403
     r = client.post(root + "/simulate", json={"facts": new["facts"], "confirmed": True})
     assert r.status_code == 200
-    t = task(r.json(), "tax")
+    t = task(r.json(), "apparel")
     completed = client.post(
         root + f"/tasks/{t['id']}/transition",
         json={
@@ -428,7 +488,7 @@ def test_new_officer_can_handle_new_evidence_but_not_prior_receipt(client):
 
 def test_evidence_from_another_event_cannot_complete_preparation(client):
     e = confirm(client)
-    t = task(e, "tax")
+    t = task(e, "apparel")
     new = client.post(E + "/replay").json()
     root = f"/api/events/{new['id']}"
     doc = client.post(
@@ -501,11 +561,57 @@ def test_ask_once_office_answer_needs_independent_verification(client):
     assert client.post(f"/api/guidance/{note['id']}/verify").status_code == 409
 
 
-def test_advisor_cannot_verify_their_own_entry(client):
+def test_saving_the_same_answer_twice_keeps_one_copy(client):
+    # Running the demo again without Restart used to add a second, identical office answer.
+    first = client.post(E + "/guidance", json=INFLATABLE_ANSWER).json()
+    again = client.post(
+        E + "/guidance", json=dict(INFLATABLE_ANSWER, scope={"venue": "outdoor_space"})
+    ).json()
+    kept = [g for g in again["guidance"] if g["level"] == 2]
+    assert len(kept) == 1
+    assert kept[0]["id"] == next(g for g in first["guidance"] if g["level"] == 2)["id"]
+    # A different answer is still its own entry.
+    other = dict(INFLATABLE_ANSWER, answer="FICTIONAL DEMO REPLY: only with weights, no stakes.")
+    r = client.post(E + "/guidance", json=other)
+    assert len([g for g in r.json()["guidance"] if g["level"] == 2]) == 2
+
+
+def test_tasks_use_the_answers_words_and_an_answer_adds_its_next_step(client):
+    e = confirm(client)
+    # The task list and the assistant name the same work the same way.
+    titles = {t["key"]: t["title"] for t in e["tasks"]}
+    assert titles["facts"] == "Confirm the plan"
+    assert titles["register"] == "Submit the Eagle Hub event form"
+    assert titles["inflatable"] == "Ask Physical Plant about the inflatable"
+    assert "inflatable:follow" not in titles
+    login(client, "rha-advisor")
+    client.post(E + "/guidance", json=INFLATABLE_ANSWER)
+    e = view(client)
+    # The question is done, and doing what the office asked becomes a dated step.
+    asked, follow = task(e, "inflatable"), task(e, "inflatable:follow")
+    assert asked["status"] == "COMPLETED"
+    assert asked["title"] == "Ask Physical Plant about the inflatable"
+    assert follow["title"] == "Follow Event Services' answer"
+    assert follow["status"] == "READY"
+    assert follow["due_date"] == inflatable(e)["due_date"]
+    assert follow["dependencies"] == [asked["id"]]
+
+
+def test_an_answer_the_advisor_records_counts_as_verified(client):
+    # One advisor per organization is normal; their own office answer must not get stuck.
     login(client, "rha-advisor")
     r = client.post(E + "/guidance", json=INFLATABLE_ANSWER)
+    assert r.status_code == 200, r.text
     entry = next(g for g in r.json()["guidance"] if g["level"] == 2)
-    assert client.post(f"/api/guidance/{entry['id']}/verify").status_code == 409
+    assert entry["verified_by"] == "rha-advisor"
+    assert inflatable(r.json())["verdict"] == "ANSWERED"
+    # A recollection is still never verified, whoever records it.
+    note = dict(INFLATABLE_ANSWER, level=4, office=None, answer="Someone said no.")
+    r = client.post(E + "/guidance", json=note)
+    assert (
+        next(g for g in r.json()["guidance"] if g["answer"] == "Someone said no.")["verified_by"]
+        is None
+    )
 
 
 def test_knowledge_is_private_until_verified_and_shared(client):
@@ -554,9 +660,100 @@ def test_next_officer_inherits_knowledge_but_rechecks_it(client):
 
 def test_reloading_a_quote_keeps_the_officers_date(client):
     e = view(client)
-    e["facts"]["event_date"] = "2026-12-01"
+    e["facts"]["event_date"] = "2026-12-07"
     r = client.post(E + "/simulate", json={"facts": e["facts"]})
     assert r.json()["analysis"]["feasibility"]["status"] != "NOT_FEASIBLE_AS_PLANNED"
     after = client.post(E + "/demo-quote?poisoned=true").json()
-    assert after["facts"]["event_date"] == "2026-12-01"
+    assert after["facts"]["event_date"] == "2026-12-07"
     assert after["analysis"]["feasibility"]["status"] != "NOT_FEASIBLE_AS_PLANNED"
+
+
+def test_mistaken_event_can_be_deleted_and_leaves_an_audit_line(client):
+    r = client.post("/api/events", json={"name": "Oops event", "org_id": "rha"})
+    assert r.status_code == 200, r.text
+    new = r.json()
+    assert new["can_delete"] is True
+    eid = new["id"]
+    # Describing the plan doesn't make it worth keeping.
+    assert (
+        client.post(f"/api/events/{eid}/assistant", json={"text": "About 40 people"}).status_code
+        == 200
+    )
+    assert client.delete(f"/api/events/{eid}").status_code == 204
+    assert client.get(f"/api/events/{eid}").status_code == 404
+    assert all(e["id"] != eid for e in client.get("/api/events").json())
+    from app.models import AuditEvent
+
+    with SessionLocal() as db:
+        line = db.scalars(select(AuditEvent).where(AuditEvent.action == "event_deleted")).one()
+        assert line.detail == {"event_id": eid, "name": "Oops event"}
+        assert line.event_id is None
+
+
+def test_events_with_records_are_kept(client):
+    e = view(client)
+    assert e["can_delete"] is False
+    r = client.delete(E)
+    assert r.status_code == 409
+    assert "uploaded documents" in r.json()["detail"]
+    assert client.get(E).status_code == 200
+
+
+def test_delete_respects_organization_and_handover_rules(client):
+    eid = client.post("/api/events", json={"name": "RHA draft", "org_id": "rha"}).json()["id"]
+    login(client, "ieee-officer")
+    assert client.delete(f"/api/events/{eid}").status_code == 403
+    # Last year's event can't be deleted by the incoming officer (read-only),
+    # but a next-year plan created by mistake can be removed, and only while it has no records.
+    login(client, "rha-incoming")
+    assert client.delete(E).status_code == 403
+    replay = client.post(E + "/replay").json()
+    assert replay["can_delete"] is True
+    login(client, "rha-treasurer")
+    assert client.delete(f"/api/events/{eid}").status_code == 204
+    r = client.delete(E)
+    assert r.status_code == 409
+    assert "next-year plan" in r.json()["detail"]
+    login(client, "rha-incoming")
+    assert client.delete(f"/api/events/{replay['id']}").status_code == 204
+
+
+def test_rename_and_assistant_naming(client):
+    eid = client.post("/api/events", json={"name": "New event", "org_id": "rha"}).json()["id"]
+    r = client.post(
+        f"/api/events/{eid}/assistant",
+        json={"text": "Mugs and Movies inside the RHA center on Dec 3, about 120 students."},
+    )
+    assert r.json()["view"]["name"] == "Mugs and Movies"
+    # Once named, a description never renames it; the officer renames it directly.
+    r = client.post(f"/api/events/{eid}/assistant", json={"text": "Bingo Night on Dec 4"})
+    assert r.json()["view"]["name"] == "Mugs and Movies"
+    r = client.post(f"/api/events/{eid}/rename", json={"name": "  Mugs  & Movies Night "})
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "Mugs & Movies Night"
+    assert client.post(f"/api/events/{eid}/rename", json={"name": "   "}).status_code == 422
+    assert client.post(E + "/rename", json={"name": "Fall Fest"}).status_code == 200
+    login(client, "ieee-officer")
+    assert client.post(E + "/rename", json={"name": "Taken over"}).status_code == 403
+    login(client, "rha-incoming")
+    assert client.post(E + "/rename", json={"name": "Edited history"}).status_code == 403
+
+
+def test_existing_data_picks_up_new_sources_without_losing_events(client):
+    from app.models import EventInstance, PolicyRule, PolicySource
+    from app.seed import initialize
+
+    # A database created before the PolicyStat source existed.
+    with SessionLocal() as db:
+        db.get(PolicyRule, "inflatable").source_id = "staked-items"
+        db.flush()
+        db.delete(db.get(PolicySource, "lawn-inflatables"))
+        db.commit()
+    initialize()
+    with SessionLocal() as db:
+        source = db.get(PolicySource, "lawn-inflatables")
+        assert source.source_url == "https://usm.policystat.com/policy/16419411/latest"
+        assert source.review_status == "PUBLISHED"
+        assert db.get(PolicyRule, "inflatable").source_id == "lawn-inflatables"
+        assert db.get(EventInstance, 1).name == "Fall Fest Carnival"
+    assert any(s["id"] == "lawn-inflatables" for s in view(client)["sources"])

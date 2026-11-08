@@ -7,13 +7,22 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from app.schemas import QuoteFacts
-from app.services.requirements.engine import RULES, evaluate_plan
+from app.services.requirements.engine import RULES, evaluate_plan, food_route
 
 D = Decimal
 
 
 def money(v):
     return format(v.quantize(D(".01"), rounding=ROUND_HALF_UP), ".2f")
+
+
+# Quote lines that belong to a planned activity. A line for something not planned isn't required.
+# Gift cards aren't here: university money can't buy them, so the plan's checkbox is enough.
+# A quoted gift-card line still counts toward the total.
+COSTED = {
+    "food": "food_amount",
+    "giveaway_apparel": "apparel_amount",
+}
 
 
 def budget(f: QuoteFacts):
@@ -24,8 +33,28 @@ def budget(f: QuoteFacts):
             D(".01"), rounding=ROUND_HALF_UP
         )
     )
-    vals = [f.food_amount, f.apparel_amount, f.gift_card_amount, f.sales_tax, gratuity]
-    total = None if any(v is None for v in vals) else sum(vals, D(0))
+    planned = set(f.activities)
+    route = food_route(f)
+    if route == "donated":
+        # Donated food costs nothing, so the total doesn't wait for a food price.
+        planned.discard("food")
+    lines = (f.food_amount, f.apparel_amount, f.gift_card_amount)
+    # The total is unknown only while something it depends on is missing; 0 is a real answer.
+    missing = [
+        field
+        for activity, field in COSTED.items()
+        if activity in planned and getattr(f, field) is None
+    ]
+    if (
+        ("food" in planned or f.food_amount is not None)
+        and route != "homemade"
+        and f.gratuity_percent is None
+    ):
+        missing.append("gratuity_percent")
+    if (planned & set(COSTED) or any(v is not None for v in lines)) and f.sales_tax is None:
+        missing.append("sales_tax")
+    priced = sum((v for v in (*lines, f.sales_tax, gratuity) if v is not None), D(0))
+    total = None if missing else priced
     avoidable = (f.sales_tax or D(0)) + (
         max(D(0), (gratuity or D(0)) - (f.food_amount or D(0)) * D(".20"))
     )
@@ -33,6 +62,9 @@ def budget(f: QuoteFacts):
         "food": None if f.food_amount is None else money(f.food_amount),
         "gratuity": None if gratuity is None else money(gratuity),
         "total": None if total is None else money(total),
+        # What's priced so far, shown while the total still waits for something.
+        "so_far": money(priced),
+        "missing": missing,
         "potential_avoidable_charge": money(avoidable),
         "restricted_purchase_amount": money(
             (f.gift_card_amount or D(0)) if f.funding_source != "org_account" else D(0)

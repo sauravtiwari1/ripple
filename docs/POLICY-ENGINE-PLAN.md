@@ -1,0 +1,182 @@
+# Data-driven policy engine — Phase 0 findings and plan
+
+Status: Phase 0 complete (inspection only, no code changed). Branch `simplify-assistant`, base commit
+`568c19e` plus uncommitted work. Principle: **Python derives facts. Decision tables define policy.
+Python calculates outcomes. AI proposes updates. Humans approve changes.**
+
+## 1. Baseline (measured, Windows, 2026-11-08)
+
+| Item | Found |
+|---|---|
+| Policy rules | **23** rule IDs in `RULES` (`services/requirements/engine.py`, 1,512 lines). Each emits **at most one** requirement per evaluation. |
+| Rule variants | 40 `add(...)` call sites = 41 verdict/text variants (the `no_handouts` helper serves both `food` and `bake_sale`). `food` alone has 11 variants (~200 lines). |
+| Citations | **50** level-1 sources in `CITATIONS` (code), mirrored to `policy_sources` by the seed. |
+| Verdicts | `ACTION`, `ASK`, `NOT_WITH_FUNDS`, `NOT_ALLOWED`, `INFO` from rules; `ANSWERED` set later by the office-answer override. |
+| Tests | **112 passed** (engine 30, api 38, assistant 16, security 15, calendar 7, documents 3, provider 2, retention 1). |
+| DB tables | `policy_sources` (id, name, version, source_url, passage, review_status) and `policy_rules` (id = rule ID PK, source_id, `definition` JSON = metadata only: title, reads_facts, "evaluator" pointer). Nothing reads `policy_rules` for evaluation; `/api/policies` returns it; the frontend doesn't call it. |
+| Migrations | None. `seed.schema_is_current()` drops and rebuilds the demo DB when a known column is missing. No Alembic. |
+| Dependencies | PyYAML is present only transitively (via `uvicorn[standard]`), not pinned. No Alembic. |
+
+## 2. How the current engine works
+
+`evaluate_plan(f, today, guidance)`:
+1. **Derives locals** (these become the fact registry): `acts`, `university`, `sga`, `own`, `on_campus`,
+   `vendor`, `eagle_vendor`, `venue` label, `near_dining`, `route` (food), `academic`, `reasons`
+   (special event), `quote_food`, `snacks_ok`, `staff_shirts`, `agreements`, SGA `outside` costs.
+2. **Emits requirements in a fixed order:** funding, register, org_registration, academic_space *or*
+   food, bake_sale, gratuity, tax, apparel, gift, raffle, inflatable *or* structures, contract, performer,
+   sound, movie, printing, police, sga_funding, sga_reimburse, sga_closeout, advertising.
+3. **Output layer (stays Python):** `short_line()`, office-answer override (ASK → ANSWERED, lead time
+   from a verified answer), deadlines (calendar days, business days, `after_event`), then
+   `feasibility()` (offices, Decimal money buckets, status/headline). `policy/engine.py` adds the budget
+   and telemetry.
+
+**Cross-rule dependencies found (must be modelled explicitly):**
+- `university_food_ok` is set inside 3 food branches and read by `gratuity` and `tax`.
+- `police_paid` (police verdict ACTION) is read by `advertising`.
+- `academic_space` firing suppresses `food` (`if academic … elif food`).
+- `inflatable` firing suppresses `structures` (one emission, key chosen at runtime).
+
+## 3. Fact registry (Phase 1) — `services/requirements/facts.py`
+
+Pure functions over validated `QuoteFacts`, each with a stable name, return type, and explicit
+unknown (`None`). Existing behaviour is preserved exactly, including where the current code treats
+unknown as a default (documented per fact).
+
+| Fact | Type | Derivation (existing code) | Unknown handling today |
+|---|---|---|---|
+| `activities` | set[str] | `activities()`: selected + implied by quote amounts | — |
+| `funding_source` | enum | field | `"unknown"` is a value |
+| `university_money` | bool | funding in university/sga/unknown | unknown → **treated as university** (stricter) |
+| `sga`, `own_account`, `funding_unknown` | bool | funding equality | — |
+| `on_campus` | bool | `location != "off_campus"` | unknown location → **on campus** (stricter) |
+| `venue` / `venue_label` | enum / str | field / `VENUES` | label "the venue" |
+| `venue_name`, `near_dining` | str / bool | `on_campus and venue_name in DINING_ADJACENT` | unknown → False |
+| `academic_space` | bool | `on_campus and venue == academic_building` | — |
+| `eagle_vendor` | bool | `is_eagle(vendor.name)` | — |
+| `food_route` | enum or None | `food_route()` when food in activities | None = not stated |
+| `quote_food` | bool | route caterer, or eagle_dining with an Eagle vendor | — |
+| `special_event_reasons` / `special_event` | list[str] / bool | `special_reasons()` (>100, larger, outside guests, money, alcohol) | unknown booleans add no reason (see risk R4) |
+| `size_known` | bool | reasons or attendee_count or scale known | — |
+| `members_only`, `outside_guests`, `money_collected`, `alcohol`, `contract_terms` | bool or None | fields | tri-state; rules test `is: true` explicitly |
+| `food_amount`, `gratuity_percent`, `sales_tax`, `apparel_amount`, `gift_card_amount` | Decimal or None | fields | None = unknown |
+| `staff_shirts` | bool | university and apparel and not giveaway and apparel_amount | — |
+| `agreements` / `has_agreements` | list[str] / bool | vendor terms (non-Eagle), inflatable, tent/stage, performer | — |
+| `sga_outside_costs` / `has_sga_outside_costs` | list[str] / bool | off-campus, inflatable, tent/stage, performer, movie | — |
+| `academic_problems` | list[str] | food/drink, amplified sound | — |
+
+`needs_new_fact`: rules may reference only registered facts; a policy needing an unregistered input
+(e.g. event end time) is reported as `needs_new_fact`, never approximated.
+
+## 4. Decision-table format (Phase 2)
+
+**Authoring and storage: JSON** (one file per rule, `backend/app/policy/usm/rules/<id>.json`), validated
+by Pydantic (`extra="forbid"`). JSON rather than YAML: no new pinned dependency, the DB column is JSON,
+and the LLM returns JSON. The review UI renders rules in plain English.
+
+```json
+{ "id": "gift", "title": "Gift cards", "version": 1, "status": "active",
+  "effective_from": "2026-08-01", "order": 90,
+  "applies_when": {"has_activity": "gift_cards"},
+  "cases": [
+    {"label": "own account", "when": {"fact": "own_account", "is": true},
+     "then": {"verdict": "ASK", "summary": "…", "action": "…", "office": "Advisor",
+              "sources": ["pcard-gift-cards", "lsi-banking"], "task_type": "question",
+              "amount": {"calc": "gift_card_amount"}}},
+    {"label": "university money", "when": "always", "then": {"verdict": "NOT_WITH_FUNDS", "…": "…"}}
+  ] }
+```
+
+**Condition language (fixed, closed set):** `all`, `any`, `not`, `{"fact", "is"}` (equality incl.
+`null` = unknown), `{"fact", "in": [...]}`, `{"fact", ">"|">="|"<"|"<=": number}`, `has_activity`,
+`always`, plus `{"flag": name}`. **Three-valued logic:** a comparison on an unknown fact is UNKNOWN; a
+case matches only when its condition is TRUE, so unknown never satisfies a case by accident.
+
+**Deviations from the brief (each required by the real code, all still declarative):**
+1. `<=` added: the $200 snack limit is `food_amount <= 200`.
+2. `flag` references + `sets: [...]` on outcomes for the four cross-rule dependencies in §2. The
+   validator checks a flag is only read by rules ordered after the rule that sets it.
+3. **Conditional segments:** text and list fields may be a list of `{"text"|"item", "when"}` segments.
+   Without this, `register` alone needs ~24 cases (special/not × size known × 6 venues).
+4. **Named amount calculators** (`{"calc": "food_cost_with_gratuity"}`, `{"calc": "gratuity_excess",
+   "limit": 20}`, `{"money": "336.00"}`): money math stays Python; limits and literal amounts live in data.
+5. `short` (package line) moves into each case; `SHORT`, `SHORT_BY_VERDICT`, `FOOD_SHORT` become data.
+
+**Outcome fields (closed set, mirrors today's `add()`):** verdict, title (override), summary, action,
+office, sources, short, task_type, evidence_level, lead_days, lead_basis, lead_note, amount,
+money_bucket, alternative, note, depends_on, food_route, special_reasons (calc), evidence, sets.
+
+**Placeholders (closed registry):** `{vendor}`, `{venue}`, `{venue_name}`, `{what}`, `{reasons}`,
+`{problems}`, `{agreements}`, `{sga_outside}`, `{gratuity_percent}`, `{sales_tax}`. Unknown
+placeholders are rejected at validation, not at render time.
+
+**Food:** stays **one rule with ID `food`** (tasks, office answers, Eagle Hub screen and the UI key on it),
+written as ~11 labelled cases in groups: off-campus, donated, homemade, member snacks, outside caterer,
+Eagle Dining. Splitting into several rule IDs would break stable IDs and need cross-rule exclusivity.
+
+## 5. Evaluator and output layer (Phases 3–4)
+
+`decision_table.evaluate(facts, rules) -> outcomes` walks active rules by `order`, applies
+`applies_when`, takes the first TRUE case, renders placeholders, and returns `add()`-shaped dicts. The
+existing Python output layer is refactored out of `evaluate_plan` into functions reused by both engines:
+`apply_office_answers()`, `apply_deadlines()`, `feasibility()`, `budget()`. No calculation moves to data.
+No `eval`/`exec`; conditions are walked by a ~100-line interpreter over Pydantic models.
+
+## 6. Migration order and equivalence (Phase 5)
+
+Dual engine: `evaluate_plan(..., engine=…)` with a per-rule switch (`legacy` | `table`). The legacy
+engine also returns its intermediate flags so migrated rules can read `university_food_ok` /
+`police_paid` before `food` / `police` migrate. Output order is preserved.
+
+| Batch | Rules | Why this order |
+|---|---|---|
+| A | raffle, movie, sound, printing, org_registration, funding, sga_funding, sga_closeout | single case or one condition |
+| B | gift, apparel, performer, academic_space (sets flag), bake_sale | verdict varies by funding/venue |
+| C | register, contract, inflatable, structures, sga_reimburse, police (sets flag), advertising (reads it) | segments, lead times, business days, dependencies |
+| D | tax, gratuity | read `university_food_ok`, money calculators |
+| E | food | 11 cases, sets `university_food_ok` |
+
+**Equivalence harness** (`tests/test_policy_equivalence.py` + a CLI report): a seeded generator of
+**5,000+ plans** varying funding (4), location (on/off/unknown), venue (6), venue_name (dining-adjacent,
+other, none), activity subsets, attendee count (none/20/100/101/500), scale, tri-state
+members_only/outside_guests/money_collected/alcohol/contract_terms, food_source (5), vendor
+(none/outside/Eagle/Aramark), food amount (none/0/150/200/200.01/260), gratuity (none/18/20/22), tax,
+apparel and gift amounts, dates (none, past, inside/outside 2 and 4 weeks, weekend), and guidance sets
+(none, verified in-scope answer with lead days, out of scope, expired). For every plan, compare the
+**full** requirement list (every field, exact strings and order), feasibility and budget. Report each
+mismatch by rule and field. A rule switches to `table` only at zero mismatches; expected outputs are
+never edited to make the new engine pass. The 112 existing tests run against both engines.
+
+## 7. Database changes (Phase 6)
+
+`policy_rules` changes from "one row per rule ID" to "one row per rule version": surrogate PK,
+`rule_id`, `version` (unique together), `status` (draft/approved/active/retired), `effective_from`,
+`definition` (validated JSON), `source_versions`, `created_by`, `approved_by`, `approved_at`,
+`previous_version_id`, `origin` (seed/manual/ai). New `policy_changes` history table (actor, action,
+rule version, note, time), because `audit_events.org_id` is NOT NULL and policy is campus-wide.
+Phase 8 adds `policy_source_versions` (source_id, fetched_at, fingerprint, text, status). The demo DB is
+rebuilt via `schema_is_current()` (synthetic data only); Alembic remains a later enhancement.
+
+## 8. Compatibility risks
+
+| ID | Risk | Mitigation |
+|---|---|---|
+| R1 | Wording drift: tests and the UI match exact strings | Byte-for-byte comparison in the harness |
+| R2 | Output order changes the UI graph and task order | Explicit `order`; order compared in the harness |
+| R3 | Hidden cross-rule dependencies (§2) | Explicit flags, validated ordering |
+| R4 | Today some unknowns default to the permissive branch (e.g. unknown `outside_guests` gives no special-event reason → 2-week lead time) | Preserved for equivalence and **listed as a policy question**, not changed silently |
+| R5 | Python truthiness: `$0` amounts behave like "none" in several places | Kept inside Python calculators and facts, tested at 0 |
+| R6 | `main.py` re-evaluates the plan for many candidate dates (calendar suggestion) | Rules parsed and validated once, cached; benchmark vs legacy |
+| R7 | Policy is campus-wide but roles are org-scoped (an RHA advisor approving USM rules is a privilege jump) | **Decision for Phase 7:** add a seeded demo `policy_admin` identity (recommended), or let the advisor approve for the demo |
+| R8 | Rebuilding the demo DB on schema change wipes demo state | Synthetic data only; reseeded automatically |
+| R9 | Uncommitted work (47 files) on the branch | Commit a baseline checkpoint before Phase 1 |
+
+## 9. Tests to add per phase
+
+- Phase 1: one test per fact, including unknown inputs and `$0`.
+- Phase 2: schema rejects unknown operators, facts, flags, placeholders, fields, source IDs, flag order.
+- Phase 3: three-valued logic, first-match, `applies_when`, segments, calculators.
+- Phase 5: equivalence harness (5,000+ plans) + existing 112 tests on both engines.
+- Phases 6–11: versioning, future-dated activation, rollback, unauthorized activation, impact preview,
+  watcher fingerprints, AI proposal validation (quote must exist, no unknown facts/ops, injection text
+  ignored), and an offline test proving evaluation makes zero network/LLM calls.

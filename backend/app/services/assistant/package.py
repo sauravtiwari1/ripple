@@ -6,6 +6,7 @@ from app.services.assistant.parser import missing
 
 STATUS = {
     "NOT_FEASIBLE_AS_PLANNED": "Not possible on this date",
+    "CHANGES_NEEDED": "Change the plan first",
     "AT_RISK": "Behind schedule",
     "OPEN_QUESTIONS": "Doable, with questions to ask",
     "ON_TRACK": "On track",
@@ -21,9 +22,14 @@ def office(r: dict) -> str:
 def build_package(analysis: dict, facts: dict) -> dict:
     f = analysis["feasibility"]
     reqs = [r for r in analysis["requirements"] if r["verdict"] != "INFO"]
+    # Late first, then by date; steps that happen after the event come last.
     do_next = sorted(
         (r for r in reqs if r["verdict"] in ("ACTION", "ANSWERED")),
-        key=lambda r: (not r["late"], r["due_date"] or "9999-12-31"),
+        key=lambda r: (
+            not r["late"],
+            r["lead_basis"] == "after_event",
+            r["due_date"] or "9999-12-31",
+        ),
     )
     return {
         "status": f["status"],
@@ -43,15 +49,17 @@ def build_package(analysis: dict, facts: dict) -> dict:
             }
             for r in do_next
         ],
+        # Can't happen as planned: banned on campus first, then what university money can't pay.
         "not_allowed": [
             {
                 "id": r["id"],
                 "text": r["short"],
+                "kind": "campus" if r["verdict"] == "NOT_ALLOWED" else "funds",
                 "amount": r["amount"],
                 "alternative": r["alternative"],
             }
-            for r in reqs
-            if r["verdict"] == "NOT_WITH_FUNDS"
+            for r in sorted(reqs, key=lambda r: r["verdict"] != "NOT_ALLOWED")
+            if r["verdict"] in ("NOT_ALLOWED", "NOT_WITH_FUNDS")
         ],
         "ask_first": [
             {

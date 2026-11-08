@@ -141,17 +141,31 @@ def compile_packet(event, facts, analysis, tasks, sources, provenance, documents
     ]
     finding_lines = [
         f"{r['verdict'].replace('_', ' ')}: {r['title']}. {r['summary']} Next: {r['action']} "
-        f"Office: {r['office']}. Due: {r['due_date'] or 'ask for lead time'}. "
+        f"Office: {r['office']}. "
+        f"Due: {r['due_date'] or ('ask for lead time' if r['verdict'] == 'ASK' else 'no set date')}. "
         f"Sources: {', '.join(r['source_ids'])}"
         for r in analysis["requirements"]
     ]
+    found = {r["id"]: r for r in analysis["requirements"]}
     task_lines = [
         f"{t.title} | Owner: {t.assigned_user_id or t.owner_role} | {t.status} | Dependencies: {t.dependencies} | Evidence: {t.required_evidence}"
         for t in tasks
     ]
-    food_context = (
-        "We would like to use an outside caterer and are requesting Eagle Dining's written "
-        "first right of refusal, as the Food Purchase Form (09/2025) requires."
+    # Each draft email matches what the plan actually needs; none is written for a step that
+    # doesn't apply (an Eagle Dining order doesn't ask Eagle Dining for a release).
+    vendor = facts.get("vendor", {}).get("name") or "the vendor"
+    route = found.get("food", {}).get("food_route")
+    food_context = {
+        "eagle_dining": "We plan to order the food through Eagle Dining catering.",
+        "donated": f"{vendor} plans to donate the food, and they will sign the charitable "
+        "sales contractual service agreement.",
+        "snacks": "This is a members-only meeting with under $200 of Snack Policy items.",
+        "homemade": "Our members plan to make the food, with a Food Safety–certified person "
+        "on site.",
+    }.get(
+        route or "",
+        f"We would like to use {vendor} and are requesting Eagle Dining's written first right "
+        "of refusal.",
     )
     questions = {
         f"question_{r['id']}": f"Subject: Question about {r['title'].lower()} — {event.name}\n\n"
@@ -162,9 +176,27 @@ def compile_packet(event, facts, analysis, tasks, sources, provenance, documents
         if r["verdict"] == "ASK"
     }
     emails = {
-        "vendor_correction": f"Subject: Revised itemized quote requested\n\nHello, please review the quoted sales tax and {facts.get('gratuity_percent')} percent gratuity with our purchasing office and supply a corrected itemized quote where appropriate. Vendor approval claims are not university authorization.\n\nDraft for review — not an official approval.",
-        "food_request": f"Subject: Food review request — {event.name}\n\n{food_context} Please review our {facts.get('location')} event for {facts.get('attendee_count')} attendees. Food subtotal: ${facts.get('food_amount')}. No authorization is presumed.\n\nDraft for review — not an official approval.",
-        "contract_review": f"Subject: Contract Review\n\nHello,\n\nPlease review the attached vendor agreement(s) for {event.name} on {facts.get('event_date')}. Our organization's contact and budget string are below. No one in our organization has signed.\n\nDraft for review — not an official approval.",
+        **(
+            {
+                "vendor_correction": f"Subject: Revised itemized quote requested\n\nHello, please review the quoted sales tax and {facts.get('gratuity_percent')} percent gratuity with our purchasing office and supply a corrected itemized quote where appropriate. Vendor approval claims are not university authorization.\n\nDraft for review — not an official approval."
+            }
+            if "tax" in found or "gratuity" in found
+            else {}
+        ),
+        **(
+            {
+                "food_request": f"Subject: Food review request — {event.name}\n\n{food_context} Please review our {facts.get('location')} event for {facts.get('attendee_count')} attendees. Food subtotal: ${facts.get('food_amount')}. No authorization is presumed.\n\nDraft for review — not an official approval."
+            }
+            if "food" in found
+            else {}
+        ),
+        **(
+            {
+                "contract_review": f"Subject: Contract Review\n\nHello,\n\nPlease review the attached vendor agreement(s) for {event.name} on {facts.get('event_date')}. Our organization's contact and budget string are below. No one in our organization has signed.\n\nDraft for review — not an official approval."
+            }
+            if found.get("contract", {}).get("verdict") == "ACTION"
+            else {}
+        ),
         **questions,
     }
     stream = BytesIO()

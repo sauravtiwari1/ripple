@@ -152,8 +152,8 @@ def test_local_only_mode_never_calls_hosted_extraction(client, monkeypatch):
     monkeypatch.setenv("RIPPLE_OFFLINE", "1")
     before = client.get(E).json()
     assert client.get("/api/health").json()["hosted_extraction_enabled"] is False
-    assert client.post(E + "/extract?document_id=1&provider=hosted").status_code == 503
+    assert client.post(E + "/extract?document_id=2&provider=hosted").status_code == 503
     after = client.get(E).json()
     assert after["llm_calls"] == before["llm_calls"]
     assert after["facts"] == before["facts"]
-    assert client.post(E + "/extract?document_id=1&provider=local").status_code == 200
+    assert client.post(E + "/extract?document_id=2&provider=local").status_code == 200

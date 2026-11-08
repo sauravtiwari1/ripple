@@ -16,7 +16,7 @@ def sync_tasks(db, event, analysis):
     specs = [
         {
             "key": "facts",
-            "title": "Confirm the event plan and quote",
+            "title": "Confirm the plan",
             "type": "facts",
             "owner": "treasurer",
             "deps": [],
@@ -30,20 +30,38 @@ def sync_tasks(db, event, analysis):
     for r in analysis["requirements"]:
         if not r["task_type"]:
             continue
+        answered = r["verdict"] == "ANSWERED"
+        # Tasks use the same words as the assistant's answer ("Submit the Eagle Hub event form").
         specs.append(
             {
                 "key": r["id"],
-                "title": r["title"],
+                "title": r.get("asked") or r.get("short") or r["title"],
                 "type": r["task_type"],
                 "owner": "treasurer",
                 "deps": ["facts", *r["depends_on"]],
-                "evidence": EVIDENCE[r["task_type"]],
+                "evidence": r.get("evidence") or EVIDENCE[r["task_type"]],
                 "office": r["office"],
-                "due": r["due_date"] or "",
+                "due": "" if answered else r["due_date"] or "",
                 "basis": r["lead_basis"],
-                "answered": r["verdict"] == "ANSWERED",
+                "answered": answered,
             }
         )
+        if answered:
+            # The question is done; doing what the office asked is the next step, with its date.
+            specs.append(
+                {
+                    "key": f"{r['id']}:follow",
+                    "title": r["short"],
+                    "type": "preparation",
+                    "owner": "treasurer",
+                    "deps": [r["id"]],
+                    "evidence": "What you sent the office, or their reply that it's complete",
+                    "office": r["office"],
+                    "due": r["due_date"] or "",
+                    "basis": r["lead_basis"],
+                    "answered": False,
+                }
+            )
     specs.append(
         {
             "key": "advisor",

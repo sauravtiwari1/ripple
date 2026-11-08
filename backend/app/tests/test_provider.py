@@ -39,7 +39,7 @@ def test_hosted_adapter_redacts_and_reports_missing_usage(monkeypatch):
 def test_failed_hosted_attempt_preserves_facts_and_counts(client, monkeypatch):
     monkeypatch.delenv("LLM_API_KEY", raising=False)
     before = client.get("/api/events/1").json()
-    response = client.post("/api/events/1/extract?document_id=1&provider=hosted")
+    response = client.post("/api/events/1/extract?document_id=2&provider=hosted")
     assert response.status_code == 503
     after = client.get("/api/events/1").json()
     assert after["facts"] == before["facts"]

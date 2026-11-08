@@ -15,7 +15,19 @@ Activity = Literal[
     "tent_or_stage",
     "performer",
     "printing",
+    "movie",
+    "raffle",
+    "bake_sale",
 ]
+Venue = Literal[
+    "union_complex",
+    "outdoor_space",
+    "residence_hall",
+    "academic_building",
+    "campus_building",
+]
+FoodSource = Literal["eagle_dining", "caterer", "donated", "homemade"]
+Funding = Literal["university", "sga", "org_account"]
 
 
 class Vendor(BaseModel):
@@ -65,13 +77,21 @@ class QuoteFacts(Event):
     evidence_available: bool = False
     line_items: list[LineItem] = Field(default_factory=list, max_length=100)
     # The plan, as the officer describes it. Vendor quotes never set these.
-    venue: Literal["union_complex", "outdoor_space", "residence_hall", "campus_building"] | None = (
-        None
-    )
+    venue: Venue | None = None
+    # A named place ("Thad Cochran Center"); some rules depend on the exact spot.
+    venue_name: str | None = Field(None, max_length=80)
+    # Start time, 24-hour "HH:MM". Only the campus-calendar heads-up uses it.
+    start_time: str | None = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     scale: Literal["small", "large"] | None = None
     outside_guests: bool | None = None
-    activities: list[Activity] = Field(default_factory=list, max_length=12)
-    funding_source: Literal["university", "org_account", "unknown"] = "unknown"
+    # A meeting or event only for the organization's own members.
+    members_only: bool | None = None
+    money_collected: bool | None = None
+    alcohol: bool | None = None
+    food_source: FoodSource | None = None
+    activities: list[Activity] = Field(default_factory=list, max_length=16)
+    funding_source: Literal["university", "sga", "org_account", "unknown"] = "unknown"
+    _screen_place = field_validator("venue_name")(ensure_safe_text)
 
     @field_validator("activities")
     @classmethod
@@ -79,7 +99,19 @@ class QuoteFacts(Event):
         return list(dict.fromkeys(value))
 
 
-PLAN_FIELDS = ("venue", "scale", "outside_guests", "activities", "funding_source")
+PLAN_FIELDS = (
+    "venue",
+    "venue_name",
+    "start_time",
+    "scale",
+    "outside_guests",
+    "members_only",
+    "money_collected",
+    "alcohol",
+    "food_source",
+    "activities",
+    "funding_source",
+)
 
 
 class ExtractionResult(BaseModel):
@@ -106,6 +138,11 @@ class FactUpdate(BaseModel):
 class EventCreate(BaseModel):
     name: str = Field(min_length=1, max_length=180)
     org_id: str
+
+
+class EventRename(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=120)
     _screen = field_validator("name")(ensure_safe_text)
 
 

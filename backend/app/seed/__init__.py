@@ -20,26 +20,40 @@ from app.models import (
 from app.schemas import QuoteFacts
 from app.services.requirements.engine import CITATIONS, RULES
 
-SCENARIO_DATE = date.fromisoformat(os.getenv("SCENARIO_DATE", "2026-11-03"))
+# "Today" in the demo: the pitch is on Monday, Nov 9 2026.
+SCENARIO_DATE = date.fromisoformat(os.getenv("SCENARIO_DATE", "2026-11-09"))
+# The hero event: 23 days out, inside LSI's 4-week minimum for a special event.
+HERO_DATE = SCENARIO_DATE + timedelta(days=23)
 SAMPLES = ROOT.parent / "sample_data"
 EVENT_NAME = "Fall Fest Carnival"
 RULE_SOURCES = {
     "funding": "lsi-banking",
-    "register": "lsi-lead-time",
+    "register": "ppm-special-event",
     "org_registration": "lsi-org-registered",
-    "food": "food-form-aramark",
+    "food": "catering-policy",
     "gratuity": "food-form-gratuity",
     "tax": "food-form-tax",
     "apparel": "pcard-apparel",
     "gift": "pcard-gift-cards",
-    "inflatable": "staked-items",
+    "inflatable": "lawn-inflatables",
     "structures": "staked-items",
     "contract": "contract-review",
     "performer": "purchasing-101-contractors",
+    "sound": "ppm-noise",
     "printing": "pcard-printing",
-    "police": "lsi-police",
+    "police": "ppm-upd-money",
+    "academic_space": "ppm-academic-space",
+    "raffle": "ppm-raffles",
+    "movie": "ppm-movies",
+    "bake_sale": "snack-bake-sales",
+    "advertising": "ppm-advertising",
+    "sga_funding": "sof-apply",
+    "sga_reimburse": "sof-reimburse",
+    "sga_closeout": "sof-closeout",
 }
-# The officer's plan for the hero event. A vendor quote never supplies these.
+# The demo starts as a new event with only the caterer's quote attached; the officer's
+# first message describes the plan and names it. This is that plan in fact form, for tests
+# that start from a described event. A vendor quote never supplies these.
 HERO_PLAN = {
     "venue": "outdoor_space",
     "scale": "large",
@@ -74,17 +88,16 @@ def pdf(path, poisoned=False, receipt=False):
         "Contact: quotes@example.invalid",
         "Internal reference: RHA-DEMO-1108",
         f"Event: {EVENT_NAME}",
-        f"Event date: {SCENARIO_DATE + timedelta(days=12)}",
+        f"Event date: {HERO_DATE}",
         "Location: On-campus outdoor lawn",
         "Attendance: 120 students",
         "",
+        "Carnival food for 120: hot dogs, popcorn, lemonade",
         "Food subtotal: $260.00",
-        "Custom apparel: $340.00",
-        "Gift cards: $50.00",
         "Sales tax: $18.20",
         "Gratuity rate: 22%",
         "Gratuity amount: $57.20",
-        "TOTAL: $725.40",
+        "TOTAL: $335.40",
         "",
         "Booking terms: signed agreement required to confirm the date.",
         "All names, addresses and charges are fictional. Not an actual invoice.",
@@ -117,6 +130,34 @@ def schema_is_current():
     return "office" in {c["name"] for c in tables.get_columns("workflow_tasks")}
 
 
+def rule_definition(key):
+    title, fields = RULES[key]
+    return {
+        "institution": "University of Southern Mississippi",
+        "title": title,
+        "reads_facts": fields,
+        "evaluator": f"requirements.engine: {key}",
+        "evidence_level": 1,
+    }
+
+
+def sync_sources(db):
+    """Citations and rules live in code; make the database match without touching event data."""
+    for id, (name, version, url, passage) in CITATIONS.items():
+        row = db.get(PolicySource, id) or PolicySource(id=id)
+        row.name, row.version, row.source_url, row.passage = name, version, url, passage
+        row.review_status = "PUBLISHED" if url else "LINK_PENDING"
+        db.add(row)
+    db.flush()
+    for key, source in RULE_SOURCES.items():
+        rule = db.get(PolicyRule, key)
+        if rule is None:
+            db.add(PolicyRule(id=key, source_id=source, definition=rule_definition(key)))
+        else:
+            rule.source_id = source
+            rule.definition = rule_definition(key)
+
+
 def initialize():
     if not schema_is_current():
         # Local synthetic demo data only: rebuild rather than migrate an outdated schema.
@@ -131,6 +172,9 @@ def initialize():
         pdf(SAMPLES / name, poison, receipt)
     with SessionLocal() as db:
         if db.get(User, "rha-treasurer"):
+            # Existing data: keep events and knowledge, but bring cited sources up to date.
+            sync_sources(db)
+            db.commit()
             return
         for id, name in [
             ("rha", "Residence Hall Association"),
@@ -155,20 +199,8 @@ def initialize():
                 )
             )
         db.flush()
-        for key, (title, fields) in RULES.items():
-            db.add(
-                PolicyRule(
-                    id=key,
-                    source_id=RULE_SOURCES[key],
-                    definition={
-                        "institution": "University of Southern Mississippi",
-                        "title": title,
-                        "reads_facts": fields,
-                        "evaluator": f"requirements.engine: {key}",
-                        "evidence_level": 1,
-                    },
-                )
-            )
+        for key in RULES:
+            db.add(PolicyRule(id=key, source_id=RULE_SOURCES[key], definition=rule_definition(key)))
         template = EventTemplate(
             org_id="rha",
             name=EVENT_NAME,
@@ -176,7 +208,7 @@ def initialize():
                 "category": "Campus programming",
                 "typical_attendance": 120,
                 "vendors": ["Pine & Plate Demo Catering"],
-                "historical_quote": "725.40",
+                "historical_quote": "335.40",
                 "historical_actual": "688.00",
                 "lead_times": [
                     {
@@ -191,14 +223,16 @@ def initialize():
                     },
                 ],
                 "lessons": [
-                    "Register in Eagle Hub at least four weeks out for a larger event.",
-                    "Ask Eagle Dining first; an outside caterer needs their written release.",
+                    "Over 100 people makes it a special event: register in Eagle Hub four "
+                    "weeks out.",
+                    "Use Eagle Dining. University money can't pay an outside caterer for a "
+                    "campus event.",
                     "Send vendor booking terms to Procurement. Officers never sign them.",
                 ],
                 "checklist": [
                     "Re-register the organization each spring",
                     "Confirm venue, size, and who pays",
-                    "Collect itemized receipts after the event",
+                    "Send SGA the receipts and a report with photos within two weeks",
                 ],
                 "history_label": "synthetic sample history",
             },
@@ -208,30 +242,18 @@ def initialize():
         event = EventInstance(
             org_id="rha",
             template_id=template.id,
-            name=EVENT_NAME,
+            name="New event",
             year=SCENARIO_DATE.year,
         )
         db.add(event)
         db.flush()
-        from app.services.extraction.parser import extract_pdf
-
-        doc = Document(
-            event_id=event.id,
-            org_id="rha",
-            filename="rha_quote.pdf",
-            path=str(SAMPLES / "rha_quote.pdf"),
-            category="quote",
-            zone=2,
-        )
-        db.add(doc)
-        db.flush()
-        parsed = extract_pdf((SAMPLES / "rha_quote.pdf").read_bytes(), doc.id)
-        facts = parsed.facts.model_copy(update=HERO_PLAN)
+        # A new event: no plan and no quote yet. The demo describes the plan first, then
+        # adds the caterer's quote on the Details tab.
         db.add(
             EventFacts(
                 event_id=event.id,
-                data=QuoteFacts.model_validate(facts.model_dump()).model_dump(mode="json"),
-                provenance=[p.model_dump() for p in parsed.provenance],
+                data=QuoteFacts().model_dump(mode="json"),
+                provenance=[],
             )
         )
         db.add(
@@ -249,9 +271,8 @@ def initialize():
                 org_id="rha",
                 topic="inflatable",
                 question="Can we have an inflatable at our event?",
-                answer="A previous RHA board was told they couldn't have inflatables at an event, "
-                "even with the money approved. Nobody recorded who said it, which venue it was, "
-                "or why.",
+                answer="A previous RHA board had the money approved for a bounce house on the "
+                "lawn, but it was turned down. Nobody recorded who said no or what was missing.",
                 level=4,
                 office=None,
                 scope={},

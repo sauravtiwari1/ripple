@@ -17,16 +17,24 @@ export type Facts = {
   vendor: { name: string | null; address: string | null };
   line_items: unknown[];
   venue: Venue | null;
+  venue_name: string | null;
+  start_time?: string | null;
   scale: "small" | "large" | null;
   outside_guests: boolean | null;
+  members_only: boolean | null;
+  money_collected: boolean | null;
+  alcohol: boolean | null;
+  food_source: FoodSource | null;
   activities: Activity[];
-  funding_source: "university" | "org_account" | "unknown";
+  funding_source: "university" | "sga" | "org_account" | "unknown";
 };
 export type Venue =
   | "union_complex"
   | "outdoor_space"
   | "residence_hall"
+  | "academic_building"
   | "campus_building";
+export type FoodSource = "eagle_dining" | "caterer" | "donated" | "homemade";
 export type Activity =
   | "food"
   | "giveaway_apparel"
@@ -34,13 +42,12 @@ export type Activity =
   | "inflatable"
   | "tent_or_stage"
   | "performer"
-  | "printing";
+  | "printing"
+  | "movie"
+  | "raffle"
+  | "bake_sale";
 export type Verdict =
-  | "NOT_WITH_FUNDS"
-  | "ASK"
-  | "ACTION"
-  | "ANSWERED"
-  | "INFO";
+  "NOT_ALLOWED" | "NOT_WITH_FUNDS" | "ASK" | "ACTION" | "ANSWERED" | "INFO";
 export type Guidance = {
   id: number;
   org_id: string;
@@ -52,7 +59,11 @@ export type Guidance = {
   level_label: string;
   office: string | null;
   lead_days: number | null;
-  scope: { venue?: string | null; event_date?: string | null; vendor?: string | null };
+  scope: {
+    venue?: string | null;
+    event_date?: string | null;
+    vendor?: string | null;
+  };
   recorded_by: string;
   recorded_by_name: string | null;
   verified_by: string | null;
@@ -86,10 +97,12 @@ export type Requirement = {
   task_type: string | null;
   depends_on: string[];
   guidance: Guidance[];
+  special_reasons?: string[];
 };
 export type Feasibility = {
   status:
     | "NOT_FEASIBLE_AS_PLANNED"
+    | "CHANGES_NEEDED"
     | "AT_RISK"
     | "OPEN_QUESTIONS"
     | "ON_TRACK"
@@ -105,6 +118,7 @@ export type Feasibility = {
   late: string[];
   open_questions: string[];
   not_with_funds: string[];
+  not_allowed?: string[];
   offices: string[];
   money: {
     not_with_funds: string;
@@ -113,7 +127,21 @@ export type Feasibility = {
     cleared?: string;
   };
 };
+// Plain words for task states. "Waiting" means another task (usually confirming the plan)
+// comes first; nothing is wrong.
+export const taskStatusLabel: Record<string, string> = {
+  DRAFT: "Not started",
+  READY: "To do",
+  BLOCKED: "Waiting",
+  IN_PROGRESS: "In progress",
+  AWAITING_EXTERNAL_REVIEW: "With the office",
+  COMPLETED: "Done",
+  REJECTED: "Not approved",
+};
+export const taskStatus = (status: string) =>
+  taskStatusLabel[status] ?? status.replaceAll("_", " ").toLowerCase();
 export const verdictLabel: Record<Verdict, string> = {
+  NOT_ALLOWED: "Not allowed on campus",
   NOT_WITH_FUNDS: "Not with university funds",
   ASK: "Ask first",
   ACTION: "Steps needed",
@@ -121,6 +149,7 @@ export const verdictLabel: Record<Verdict, string> = {
   INFO: "Heads up",
 };
 export const verdictTone: Record<Verdict, string> = {
+  NOT_ALLOWED: "fail",
   NOT_WITH_FUNDS: "fail",
   ASK: "unknown",
   ACTION: "action",
@@ -176,6 +205,8 @@ export type Analysis = {
   feasibility: Feasibility;
   budget: {
     total: string | null;
+    so_far?: string;
+    missing?: string[];
     gratuity: string | null;
     potential_avoidable_charge: string;
     restricted_purchase_amount: string;
@@ -223,6 +254,23 @@ export type EventView = EventSummary & {
   audit: { id: number; action: string; user_id: string; created_at: string }[];
   guidance: Guidance[];
   package: Package;
+  calendar?: CalendarHeadsUp | null;
+  can_delete: boolean;
+};
+// Similar campus events at the same time, from Eagle Hub's public calendar. Only a heads-up.
+export type CalendarHeadsUp = {
+  clashes: {
+    title: string;
+    host: string;
+    type: string;
+    start: string;
+    time: string;
+    url: string | null;
+    campus_wide: boolean;
+  }[];
+  when?: string;
+  suggested_date: string | null;
+  source: { fetched_at: string; count: number };
 };
 export type Me = {
   id: string;
@@ -248,6 +296,7 @@ export async function api<T>(path: string, options?: RequestInit): Promise<T> {
         ? options.headers
         : { "Content-Type": "application/json", ...options?.headers },
   });
+  if (res.status === 204) return undefined as T;
   if (!res.ok) {
     const b = await res.json().catch(() => ({ detail: res.statusText }));
     const detail =
@@ -279,6 +328,7 @@ export type PackageItem = {
   amount?: string | null;
   alternative?: string | null;
   recheck?: boolean;
+  kind?: "campus" | "funds";
 };
 export type Package = {
   status: Feasibility["status"];
