@@ -11,6 +11,7 @@ from time import perf_counter_ns
 
 from app.schemas import QuoteFacts
 from app.services.requirements import facts as event_facts
+from app.services.requirements.calculators import joined, money  # noqa: F401  (re-exported)
 from app.services.requirements.facts import (  # noqa: F401  (re-exported for existing callers)
     DINING_ADJACENT,
     VENUES,
@@ -559,10 +560,6 @@ def business_days_before(day: date, n: int) -> date:
     return day
 
 
-def money(v) -> str:
-    return format(D(v).quantize(D(".01"), rounding=ROUND_HALF_UP), ".2f")
-
-
 def applicable(g: dict, f: QuoteFacts) -> bool:
     """A recorded answer applies only inside its scope and before its re-check date."""
     scope = g.get("scope") or {}
@@ -573,7 +570,63 @@ def applicable(g: dict, f: QuoteFacts) -> bool:
     return True
 
 
-def evaluate_plan(f: QuoteFacts, today: date, guidance: list[dict] | None = None):
+def apply_office_answers(out: list[dict], f: QuoteFacts, guidance: list[dict] | None) -> None:
+    """Recorded answers: level 2 (verified office answer) can settle an ASK and supply a lead
+    time. Lower levels are shown as context, never as permission. Shared by both engines."""
+    by_topic: dict[str, list[dict]] = {}
+    for g in guidance or []:
+        by_topic.setdefault(g["topic"], []).append(g)
+    for r in out:
+        entries = sorted(by_topic.get(r["id"], []), key=lambda g: (g["level"], -g["id"]))
+        r["guidance"] = [{**g, "applies": applicable(g, f)} for g in entries]
+        answer = next(
+            (g for g in r["guidance"] if g["level"] == 2 and g.get("verified_by") and g["applies"]),
+            None,
+        )
+        if answer:
+            if r["verdict"] == "ASK":
+                r["verdict"] = "ANSWERED"
+                r["evidence_level"] = 2
+                r["summary"] = (
+                    f"{answer['office']} answered in writing, and your advisor verified it. "
+                    "The answer covers this venue and date until it's re-checked."
+                )
+                r["action"] = (
+                    f"Do what {answer['office']} asked in their answer below, and keep it "
+                    "with your records."
+                )
+                owner = answer["office"]
+                suffix = "'" if owner.endswith("s") else "'s"
+                # Keep the question's wording for the task list: the question is done, and
+                # following the answer becomes the next step.
+                r["asked"] = r["short"]
+                r["short"] = f"Follow {owner}{suffix} answer"
+            if answer.get("lead_days") and r["lead_basis"] == "unknown":
+                r["lead_days"] = answer["lead_days"]
+                r["lead_basis"] = "office_answer"
+                r["lead_note"] = f"{answer['lead_days']} days, per {answer['office']}"
+
+
+def apply_deadlines(out: list[dict], f: QuoteFacts, today: date) -> None:
+    """Due dates counted from the event: before it (calendar or business days) or after it."""
+    for r in out:
+        if f.event_date and r["lead_days"]:
+            if r["lead_basis"] == "after_event":
+                due = f.event_date + timedelta(days=r["lead_days"])
+            elif r["lead_basis"] == "published_business_days":
+                due = business_days_before(f.event_date, r["lead_days"])
+            else:
+                due = f.event_date - timedelta(days=r["lead_days"])
+            r["due_date"] = str(due)
+            r["late"] = due < today
+
+
+def evaluate_plan(
+    f: QuoteFacts,
+    today: date,
+    guidance: list[dict] | None = None,
+    trace: dict | None = None,
+):
     start = perf_counter_ns()
     # Every condition below reads these registered facts (services/requirements/facts.py).
     x = event_facts.derive(f)
@@ -1315,52 +1368,12 @@ def evaluate_plan(f: QuoteFacts, today: date, guidance: list[dict] | None = None
     for r in out:
         r["short"] = short_line(r)
 
-    # Recorded answers: level 2 (verified office answer) can settle an ASK and
-    # supply a lead time. Lower levels are shown as context, never as permission.
-    by_topic: dict[str, list[dict]] = {}
-    for g in guidance or []:
-        by_topic.setdefault(g["topic"], []).append(g)
-    for r in out:
-        entries = sorted(by_topic.get(r["id"], []), key=lambda g: (g["level"], -g["id"]))
-        r["guidance"] = [{**g, "applies": applicable(g, f)} for g in entries]
-        answer = next(
-            (g for g in r["guidance"] if g["level"] == 2 and g.get("verified_by") and g["applies"]),
-            None,
-        )
-        if answer:
-            if r["verdict"] == "ASK":
-                r["verdict"] = "ANSWERED"
-                r["evidence_level"] = 2
-                r["summary"] = (
-                    f"{answer['office']} answered in writing, and your advisor verified it. "
-                    "The answer covers this venue and date until it's re-checked."
-                )
-                r["action"] = (
-                    f"Do what {answer['office']} asked in their answer below, and keep it "
-                    "with your records."
-                )
-                owner = answer["office"]
-                suffix = "'" if owner.endswith("s") else "'s"
-                # Keep the question's wording for the task list: the question is done, and
-                # following the answer becomes the next step.
-                r["asked"] = r["short"]
-                r["short"] = f"Follow {owner}{suffix} answer"
-            if answer.get("lead_days") and r["lead_basis"] == "unknown":
-                r["lead_days"] = answer["lead_days"]
-                r["lead_basis"] = "office_answer"
-                r["lead_note"] = f"{answer['lead_days']} days, per {answer['office']}"
+    if trace is not None:
+        # Cross-rule signals the decision tables model as flags (rule_format.FLAGS).
+        trace.update(university_food_ok=bool(university_food_ok), police_paid=police_paid)
 
-    for r in out:
-        if f.event_date and r["lead_days"]:
-            if r["lead_basis"] == "after_event":
-                due = f.event_date + timedelta(days=r["lead_days"])
-            elif r["lead_basis"] == "published_business_days":
-                due = business_days_before(f.event_date, r["lead_days"])
-            else:
-                due = f.event_date - timedelta(days=r["lead_days"])
-            r["due_date"] = str(due)
-            r["late"] = due < today
-
+    apply_office_answers(out, f, guidance)
+    apply_deadlines(out, f, today)
     return {
         "requirements": out,
         "feasibility": feasibility(f, today, out),
@@ -1372,10 +1385,6 @@ def evaluate_plan(f: QuoteFacts, today: date, guidance: list[dict] | None = None
 def office_name(part: str) -> str:
     name = part.split(" (")[0].strip()
     return "Procurement & Contract Services" if name.startswith("Procurement") else name
-
-
-def joined(items: list[str]) -> str:
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
 def feasibility(f: QuoteFacts, today: date, reqs: list[dict]):

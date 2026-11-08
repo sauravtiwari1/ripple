@@ -11,7 +11,25 @@ proposes updates. Humans approve changes.** Branch `simplify-assistant`; baselin
 | 0 Inspect and plan | Done | This document |
 | 1 Fact registry | Done | `services/requirements/facts.py` (37 facts: 16 input, 21 derived); legacy engine reads its conditions from it; 6,000 generated plans byte-identical before/after; 144 tests pass (112 + 32 new in `test_facts.py`); ruff clean |
 | 2 Decision-table format | Done | `services/requirements/rule_format.py`; 5 real rules in `app/policy_data/usm/rules/` (raffle, gift, apparel, tax, register) validate and round-trip byte-for-byte; all 67,913 legacy strings for those rules match a case (pattern check); 205 tests pass (+60 `test_rule_format.py`, +1 fact test); 6,000 plans still identical; ruff clean |
-| 3 Evaluator | Next | — |
+| 3 Evaluator | Done | `services/requirements/evaluator.py` + `calculators.py`; legacy output steps split into `apply_office_answers()` / `apply_deadlines()` shared by both engines; the 5 JSON rules match the legacy engine on all 6,000 plans (30,000 rule results, every field, presence and order); 243 tests pass (+38 `test_evaluator.py`); 6,000-plan snapshot still identical; ruff clean |
+| 4 Output layer | Next | — |
+
+**Phase 3 notes.** Kleene three-valued logic (`all`/`any`/`not` propagate unknown; `is`/`in` never
+unknown; `True` never equals `1`). A rule applies, and a case matches, only on `True`; unknown cases
+fall through to the next case. `active_rules(rules, today)` keeps `active` versions with
+`effective_from <= today`, newest per ID, sorted by `order`. Placeholders render from the registry
+only; a missing value raises `RuleRenderError` instead of printing "None" or an empty list. The legacy
+engine accepts an optional `trace` dict and records `university_food_ok` / `police_paid` there
+(return value unchanged), so migrated rules can read those flags before `food` / `police` migrate.
+`money()` and `joined()` moved to `calculators.py` (still importable from `requirements.engine`).
+
+**Known Windows test flake (pre-existing, not from this work):** the seed rewrites
+`sample_data/*.pdf` on every test-app start (~70 times per suite run). Occasionally another process
+(antivirus or the editor scanning a freshly written file) holds the PDF and reportlab's open fails
+with `OSError: [Errno 22]`. Seen in 3 of 13 suite runs, all clustered right after servers were
+restarted and files created; every errored test passes in isolation, and the last 4 runs were clean.
+Suggested fix (separate change): have the seed skip rewriting a fixture PDF whose bytes are already
+identical, or write to a temp file and `os.replace` it.
 
 **Phase 2 notes.** Facts gained machine-readable types (`kind`, `values`, `nullable`; enum values
 read from the plan schema) and one new fact, `has_sga_outside_costs` (38 facts). The format accepts
