@@ -5,15 +5,15 @@ computed from the current state, so a reviewer can only approve exactly what the
 """
 
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime, timezone
 
 from sqlalchemy import select
 
-from app.models import PolicyRule
-from app.services.policy import impact
+from app.models import PolicyReviewTask, PolicyRule, PolicySourceSnapshot
+from app.services.policy import impact, watcher
 from app.services.policy import rule_store as store
 from app.services.policy.rule_store import PolicyStoreError
-from app.services.requirements.engine import RULES
+from app.services.requirements.engine import CITATIONS, RULES
 from app.services.requirements.evaluator import active_rules
 
 Guidance = Callable[[str], list[dict]]
@@ -55,6 +55,10 @@ def rules_overview(db, today: date) -> list[dict]:
     """One line per stable rule ID: the version in effect, and what is waiting for review."""
     in_effect = store.in_effect(db, today)
     rows = list(db.scalars(select(PolicyRule)))
+    open_tasks: dict[str, int] = {}
+    for task in db.scalars(select(PolicyReviewTask).where(PolicyReviewTask.status == "open")):
+        for rule_id in task.rule_ids:
+            open_tasks[rule_id] = open_tasks.get(rule_id, 0) + 1
     out = []
     for rule_id, (title, _fields) in RULES.items():
         mine = [r for r in rows if r.rule_id == rule_id]
@@ -69,6 +73,7 @@ def rules_overview(db, today: date) -> list[dict]:
                 "versions": len(mine),
                 "drafts": sum(r.status == "draft" for r in mine),
                 "scheduled": sum(r.status == "active" and r.effective_from > today for r in mine),
+                "source_changes": open_tasks.get(rule_id, 0),
             }
         )
     return sorted(out, key=lambda r: (r["order"] is None, r["order"] or 0, r["rule_id"]))
@@ -181,3 +186,84 @@ def rollback_preview(
         today=today,
         guidance_for=guidance_for,
     )
+
+
+# Source watching
+
+
+def task_view(task) -> dict:
+    return {
+        "id": task.id,
+        "url": task.url,
+        "kind": task.kind,
+        "status": task.status,
+        "source_ids": task.source_ids,
+        "sources": {sid: CITATIONS[sid][0] for sid in task.source_ids if sid in CITATIONS},
+        "rule_ids": task.rule_ids,
+        "rules": {rid: RULES[rid][0] for rid in task.rule_ids if rid in RULES},
+        "changes": task.changes,
+        "coverage": task.coverage,
+        "created_at": _iso(task.created_at),
+        "resolved_by": task.resolved_by,
+        "resolved_at": _iso(task.resolved_at),
+        "resolution_note": task.resolution_note,
+    }
+
+
+def review_tasks(db, status: str | None = "open") -> list[dict]:
+    query = select(PolicyReviewTask).order_by(PolicyReviewTask.id.desc())
+    if status:
+        query = query.where(PolicyReviewTask.status == status)
+    return [task_view(t) for t in db.scalars(query)]
+
+
+def watched_sources(db) -> list[dict]:
+    """Each watched page: how it was last read, and how much of each cited passage it shows."""
+    out = []
+    for url, source_ids in watcher.watched_urls().items():
+        latest = db.scalar(
+            select(PolicySourceSnapshot)
+            .where(PolicySourceSnapshot.url == url)
+            .order_by(PolicySourceSnapshot.id.desc())
+            .limit(1)
+        )
+        readable = (
+            latest
+            if latest is not None and latest.status == "ok"
+            else db.scalar(
+                select(PolicySourceSnapshot)
+                .where(PolicySourceSnapshot.url == url, PolicySourceSnapshot.status == "ok")
+                .order_by(PolicySourceSnapshot.id.desc())
+                .limit(1)
+            )
+        )
+        out.append(
+            {
+                "url": url,
+                "status": latest.status if latest else "not_checked",
+                "error": latest.error if latest else None,
+                "checked_at": _iso(latest.checked_at) if latest else None,
+                "changed_at": _iso(readable.fetched_at) if readable else None,
+                "word_count": readable.word_count if readable else 0,
+                "sources": [
+                    {
+                        "id": sid,
+                        "name": CITATIONS[sid][0],
+                        "coverage": readable.coverage.get(sid) if readable else None,
+                    }
+                    for sid in source_ids
+                ],
+            }
+        )
+    return out
+
+
+def close_task(db, task_id: int, *, actor: str, status: str, note: str):
+    task = db.get(PolicyReviewTask, task_id)
+    if task is None:
+        raise PolicyStoreError(f"no review task {task_id}")
+    if task.status != "open":
+        raise PolicyStoreError(f"review task {task_id} is already {task.status}")
+    task.status, task.resolved_by, task.resolution_note = status, actor, note
+    task.resolved_at = datetime.now(timezone.utc)
+    return task

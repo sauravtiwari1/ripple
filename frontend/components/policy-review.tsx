@@ -7,6 +7,7 @@ import {
 } from "react";
 import { ArrowLeft, Eye, History, RotateCcw, ShieldCheck } from "lucide-react";
 import { api, ApiError, post, type Me } from "./types";
+import PolicySources from "./policy-sources";
 import { Mark } from "./workspace-states";
 
 // The campus policy reviewer's screen: rule versions, source passages, impact previews,
@@ -23,6 +24,7 @@ type RuleSummary = {
   versions: number;
   drafts: number;
   scheduled: number;
+  source_changes: number;
 };
 type Version = {
   id: number;
@@ -103,6 +105,7 @@ type Preview = {
 };
 
 const REVIEWER = "policy-admin";
+const SOURCES = "__sources"; // the source-changes view, not a rule
 const FIELD_LABELS: Record<string, string> = {
   verdict: "Verdict",
   due_date: "Due",
@@ -234,7 +237,7 @@ export default function PolicyReview() {
     loadRules().catch((e: unknown) => setDenied(String(e)));
   }, [isReviewer, loadRules]);
   useEffect(() => {
-    if (!isReviewer || !selected) return;
+    if (!isReviewer || !selected || selected === SOURCES) return;
     loadRule(selected).catch((e: unknown) =>
       setMessage({ text: String(e), error: true }),
     );
@@ -405,6 +408,14 @@ export default function PolicyReview() {
         <nav className="policy-list" aria-label="Rules">
           <h1>Policy rules</h1>
           <p className="policy-muted">In effect on {today} (demo date)</p>
+          <button
+            className={`policy-rule ${selected === SOURCES ? "active" : ""}`}
+            aria-current={selected === SOURCES ? "true" : undefined}
+            onClick={() => choose(SOURCES)}
+          >
+            <span>Source changes</span>
+            <small>Check cited pages for changes</small>
+          </button>
           <ul>
             {rules.map((r) => (
               <li key={r.rule_id}>
@@ -418,6 +429,9 @@ export default function PolicyReview() {
                     v{r.in_effect_version ?? "—"}
                     {r.drafts ? ` · ${r.drafts} draft` : ""}
                     {r.scheduled ? ` · ${r.scheduled} scheduled` : ""}
+                    {r.source_changes
+                      ? ` · ${r.source_changes} source change${r.source_changes > 1 ? "s" : ""}`
+                      : ""}
                   </small>
                 </button>
               </li>
@@ -433,7 +447,12 @@ export default function PolicyReview() {
               {message.text}
             </p>
           )}
-          {!detail || !selected ? (
+          {selected === SOURCES ? (
+            <PolicySources
+              onOpenRule={choose}
+              onChanged={() => void loadRules()}
+            />
+          ) : !detail || !selected || detail.rule_id !== selected ? (
             <p className="policy-muted">
               Choose a rule to see its versions, sources and history.
             </p>

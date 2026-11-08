@@ -105,6 +105,47 @@ class PolicyChange(Base):
     created_at: Mapped[datetime] = mapped_column(default=now)
 
 
+class PolicySourceSnapshot(Base):
+    """What a watched source page said when the policy watcher read it (services/policy/watcher.py).
+
+    One row per distinct reading: a new row only when the text or the read status changes;
+    `checked_at` moves forward while nothing changes. Page text is untrusted data."""
+
+    __tablename__ = "policy_source_snapshots"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    url: Mapped[str] = mapped_column(String, index=True)
+    status: Mapped[str]  # ok | unreadable | unreachable
+    fingerprint: Mapped[str | None]
+    text: Mapped[str | None]
+    word_count: Mapped[int] = mapped_column(default=0)
+    # How much of each cited passage on this page appears in the text (0-1): {source_id: score}.
+    coverage: Mapped[dict] = mapped_column(JSON, default=dict)
+    error: Mapped[str | None]
+    fetched_at: Mapped[datetime] = mapped_column(default=now)
+    checked_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class PolicyReviewTask(Base):
+    """A detected source change for the policy reviewer to look at. The watcher creates these;
+    it never changes a rule."""
+
+    __tablename__ = "policy_review_tasks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    url: Mapped[str] = mapped_column(String, index=True)
+    kind: Mapped[str]  # cited_text_changed | page_changed
+    snapshot_id: Mapped[int] = mapped_column(ForeignKey("policy_source_snapshots.id"))
+    previous_snapshot_id: Mapped[int] = mapped_column(ForeignKey("policy_source_snapshots.id"))
+    source_ids: Mapped[list] = mapped_column(JSON, default=list)
+    rule_ids: Mapped[list] = mapped_column(JSON, default=list)
+    changes: Mapped[dict] = mapped_column(JSON, default=dict)
+    coverage: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(default="open")  # open | dismissed | resolved
+    created_at: Mapped[datetime] = mapped_column(default=now)
+    resolved_by: Mapped[str | None] = mapped_column(default=None)
+    resolved_at: Mapped[datetime | None] = mapped_column(default=None)
+    resolution_note: Mapped[str | None] = mapped_column(default=None)
+
+
 class EventTemplate(Base):
     __tablename__ = "event_templates"
     id: Mapped[int] = mapped_column(primary_key=True)

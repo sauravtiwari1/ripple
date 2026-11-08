@@ -16,7 +16,29 @@ proposes updates. Humans approve changes.** Branch `simplify-assistant`; baselin
 | 5 Migration | Done | All 23 rules are JSON decision tables (44 cases); each rule alone and all together matched the legacy engine on every field of 6,000 plans; the harness caught 3 planted bugs; legacy Python rules removed (`engine.py` 1,366 → ~525 lines); `test_policy_equivalence.py` pins the legacy output digest; 280 backend tests pass; all 14 Playwright browser tests (full 7-step demo, offline, accessibility, roles) pass against the new engine |
 | 6 Storage and versioning | Done | `policy_rules` holds one row per rule version (status, effective date, approval metadata, cited source versions, checksum, previous-version link); new append-only `policy_changes`; `services/policy/rule_store.py` owns every change (draft → approve → activate, reject, retire, audited rollback) and validates the active set on every date it can govern; evaluation reads active, in-effect versions from the database; seeded from the JSON files; old demo databases migrate in place (events kept); 313 backend tests pass (+33 `test_rule_store.py`), golden digest unchanged; 14/14 Playwright tests pass; ruff clean |
 | 7 Admin review UI | Done | Seeded campus policy reviewer (`policy-admin`, role `policy_admin` in the `usm-policy` office), checked server-side on every `/api/policy/*` route; impact preview (`services/policy/impact.py`, `review.py`) over every recorded event: verdicts, deadlines, money, feasibility, tasks, field-level rule diff, exact source passages; approval and rollback must quote the current preview's digest; React screen at `/policy` (number editor, JSON editor, preview, approve/reject/rollback); 334 backend tests pass (+21 `test_policy_review.py`); 15/15 Playwright tests pass (+1 `policy.spec.ts`, with accessibility scans); ruff, ESLint, typecheck, build clean |
-| 8 Policy watcher | Next | — |
+| 8 Policy watcher | Done | `services/policy/watcher.py`: reads every cited URL (13 pages: HTML and PDF), normalizes and fingerprints the text, diffs sentences against the last readable snapshot, scores each cited passage by word-sequence coverage, and opens `policy_review_tasks` naming the sources and the rules that cite them; new `policy_source_snapshots`; reviewer API (`/api/policy/sources`, `/check`, `/review-tasks/{id}/close`) and a Source changes view at `/policy`; never touches rule versions, never calls an LLM; 347 backend tests pass (+13 `test_policy_watcher.py`); 16/16 Playwright tests pass; ruff, ESLint, typecheck clean |
+| 9 LLM proposals | Next | — |
+
+**Phase 8 notes.** Measured on the live pages before designing: exact matching found only 8 of 48
+cited passages (PDF line breaks, excerpts joined with "…", landing pages that link to the real
+document, PolicyStat pages that need JavaScript and return 24 characters). So each cited passage is
+scored by the share of its 4-word sequences present on the page (live baseline: 0.4–1.0 where the text
+is on the page, 0.0 where it isn't). A review task opens when a cited passage's coverage falls by at
+least 0.15 from a reading where it was at least 0.3 (`cited_text_changed`), or when sentences of 8+
+words are added, removed or modified (`page_changed`); smaller changes are stored as a new snapshot
+without a task. Pages with fewer than 50 readable words are `unreadable` and failed fetches
+`unreachable`; neither is ever reported as a change, and the comparison is always against the last
+readable snapshot. Two live runs in a row: 10 pages read, 3 PolicyStat pages unreadable, second run
+all unchanged, no tasks (no noise). Only URLs from `CITATIONS` are fetched (https only, 20 s, 10 MB);
+saved copies can be checked with `RIPPLE_POLICY_PAGES_DIR` (a `manifest.json` of url → file, paths
+confined to the directory); with `RIPPLE_OFFLINE=1` and no saved copies nothing is fetched. Script and
+style content is dropped; page text is stored as data and redacted before it leaves the server in a
+task; instructions in a page are listed as text and do nothing (tested). Runs: "Check sources now" on
+the review screen or `python -m app.services.policy.watcher [--pages-dir DIR]`; no scheduler (a cron
+or the calendar refresher's pattern can call `run()`). The demo reset clears snapshots and tasks.
+Known limits: many small edits each under the thresholds don't add up to a task; coverage can't
+verify citations whose text lives in a linked PDF or a JavaScript page (shown as 0% for a person to
+check).
 
 **Phase 7 notes.** R7 decided as recommended: a separate seeded reviewer identity in its own
 office (`auth.policy_reviewer()`); advisors and treasurers get 403 on every review route, client-sent

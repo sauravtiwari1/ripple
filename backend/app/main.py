@@ -34,8 +34,10 @@ from app.models import (
     Membership,
     Organization,
     PolicyChange,
+    PolicyReviewTask,
     PolicyRule,
     PolicySource,
+    PolicySourceSnapshot,
     Session,
     TaskEvidence,
     User,
@@ -57,6 +59,7 @@ from app.schemas import (
     PolicyPublish,
     PolicyRollback,
     PolicyRollbackPreview,
+    PolicyTaskDecision,
     QuoteFacts,
     Transition,
 )
@@ -74,7 +77,7 @@ from app.services.assistant.package import apply_wording, build_package
 from app.services.assistant.parser import local_parse, merge
 from app.services.documents.packet import compile_packet
 from app.services.extraction.parser import extract_pdf
-from app.services.policy import review, rule_store
+from app.services.policy import review, rule_store, watcher
 from app.services.policy.engine import evaluate
 from app.services.policy.rule_store import PolicyStoreError
 from app.services.requirements.engine import LEVELS, RULES, applicable, evaluate_plan, joined
@@ -577,6 +580,43 @@ def policy_rollback(rule_id: str, body: PolicyRollback, user=Depends(reviewer), 
         raise
     db.commit()
     return review.rule_detail(db, rule_id, SCENARIO_DATE)
+
+
+@app.get("/api/policy/sources")
+def policy_sources(user=Depends(reviewer), db=Depends(get_db)):
+    """Watched source pages and open source-change review tasks."""
+    return {
+        "offline": watcher.default_fetcher() is None,
+        "pages": review.watched_sources(db),
+        "tasks": review.review_tasks(db, "open"),
+        "closed": review.review_tasks(db, None)[:20],
+    }
+
+
+@app.post("/api/policy/sources/check")
+def policy_sources_check(user=Depends(reviewer), db=Depends(get_db)):
+    """Read every cited source now. Writes snapshots and review tasks; never changes a rule."""
+    fetch = watcher.default_fetcher()
+    if fetch is None:
+        raise HTTPException(
+            409, "Offline: sources can't be checked. Set RIPPLE_POLICY_PAGES_DIR for saved copies."
+        )
+    result = watcher.run(db, fetch)
+    db.commit()
+    return {**result, **policy_sources(user, db)}
+
+
+@app.post("/api/policy/review-tasks/{task_id}/close")
+def policy_task_close(
+    task_id: int, body: PolicyTaskDecision, user=Depends(reviewer), db=Depends(get_db)
+):
+    try:
+        review.close_task(db, task_id, actor=user["id"], status=body.status, note=body.note)
+    except PolicyStoreError as exc:
+        db.rollback()
+        raise refused(exc) from exc
+    db.commit()
+    return policy_sources(user, db)
 
 
 @app.get("/api/events", response_model=list[EventSummaryResponse])
@@ -1421,6 +1461,8 @@ def reset(user=Depends(identity), db=Depends(get_db)):
     db.execute(delete(Membership))
     db.execute(delete(Session))
     db.execute(delete(User))
+    db.execute(delete(PolicyReviewTask))
+    db.execute(delete(PolicySourceSnapshot))
     db.execute(delete(PolicyChange))
     db.execute(delete(PolicyRule))
     db.execute(delete(PolicySource))

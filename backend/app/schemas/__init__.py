@@ -249,3 +249,13 @@ class PolicyRollback(BaseModel):
     note: str = Field(min_length=1, max_length=500)
     preview_digest: Digest
     _screen = field_validator("note")(ensure_safe_text)
+
+
+class PolicyTaskDecision(BaseModel):
+    """Close a source-change review task: resolved (handled, e.g. a draft was written) or
+    dismissed (no policy change needed). The reason goes into the record."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["resolved", "dismissed"]
+    note: str = Field(min_length=1, max_length=500)
+    _screen = field_validator("note")(ensure_safe_text)

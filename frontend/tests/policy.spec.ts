@@ -129,3 +129,20 @@ test("students can't review policy; the reviewer edits, previews, approves and r
   ).toBeVisible();
   await expect(page.getByText("Handbook change postponed")).toBeVisible();
 });
+
+test("source changes lists every watched page and passes accessibility checks", async ({
+  page,
+}) => {
+  await reset(page);
+  await page.request.post("/api/demo/session", {
+    data: { user_id: "policy-admin" },
+  });
+  await page.goto("/policy");
+  await page.getByRole("button", { name: /Source changes/ }).click();
+  const section = page.getByRole("region", { name: "Source changes" });
+  await expect(section.getByText("No source changes waiting.")).toBeVisible();
+  // One row per cited page (13), plus the header row; nothing has been read yet.
+  await expect(section.getByRole("row")).toHaveCount(14);
+  await expect(section.getByText("not checked").first()).toBeVisible();
+  await audit(page);
+});

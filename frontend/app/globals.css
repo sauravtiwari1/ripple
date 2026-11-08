@@ -3269,3 +3269,23 @@ td:first-child b {
     grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   }
 }
+.policy-sources {
+  display: grid;
+  gap: 14px;
+}
+.policy-sources h4 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.policy-sources h4 small {
+  color: var(--text-3);
+  font-weight: 400;
+}
+.policy-sources .policy-table td {
+  overflow-wrap: anywhere;
+}
