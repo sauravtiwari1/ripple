@@ -63,7 +63,9 @@ planting a model call inside an evaluation fails (2) with the guard's error. Eac
 `telemetry.evaluated_on` and `telemetry.rule_versions` ({rule_id: version}), which with the stored
 facts is everything needed to reproduce it (`evaluate_plan` output and the golden digest are unchanged).
 
-**Open item (raised by the user, for later): the student assistant and the AI.** With
+**Decided (after Phase 12): policy AI only.** The user chose `RIPPLE_ASSISTANT_AI=0`: student
+messages are answered instantly by the built-in parser (0.06-0.21 s measured live), while AI policy
+proposals keep `stealth/crouton-alpha`. The browser suite passes against this setup too. Background: With
 `stealth/crouton-alpha` every student message hits the 8 s cap and is answered by the built-in
 parser, so the assistant gains nothing from the AI and adds a wait. Options: `RIPPLE_ASSISTANT_AI=0`
 (policy AI only), a faster `OPENROUTER_MODEL` for the assistant, or answer-first-then-refine. Decide

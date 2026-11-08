@@ -145,11 +145,21 @@ test("source changes lists every watched page and passes accessibility checks", 
   await expect(section.getByRole("row")).toHaveCount(14);
   await expect(section.getByText("not checked").first()).toBeVisible();
   await audit(page);
-  // Without an OpenRouter key the AI is off, and the rule page says so.
+  // The rule page says whether AI proposals are available on this server (a key and online
+  // mode), and offers to ask only when they are. Nothing is asked here.
+  const { ai_available } = await (
+    await page.request.get("/api/policy/rules")
+  ).json();
   await page
     .getByRole("button", { name: /Receipts and report for SGA/ })
     .click();
   const ai = page.getByRole("region", { name: "AI proposals" });
-  await expect(ai).toContainText("AI proposals are off");
+  if (ai_available) {
+    await expect(
+      ai.getByRole("button", { name: "Ask AI for a proposal" }),
+    ).toBeDisabled(); // needs a written request first
+  } else {
+    await expect(ai).toContainText("AI proposals are off");
+  }
   await expect(ai).toContainText("No proposals yet.");
 });

@@ -115,9 +115,10 @@ offline backend (16 pass).
 
 ## Remaining risks and open items
 
-1. **Student assistant and the AI (open, user's decision).** With crouton-alpha every student message
-   hits the 8 s cap and is answered by the built-in parser. Options: `RIPPLE_ASSISTANT_AI=0` (policy AI
-   only), a faster model for the assistant, or answer-first-then-refine.
+1. **Student assistant and the AI: decided, policy AI only.** With crouton-alpha every student message
+   hit the 8 s cap and fell back to the built-in parser, so the demo runs with `RIPPLE_ASSISTANT_AI=0`:
+   students get instant built-in answers (0.06-0.21 s measured), the policy screen keeps the model.
+   A faster model could bring AI back to the assistant later.
 2. **The API key was shared in chat**: rotate it at openrouter.ai/keys. Stealth models may log
    prompts; proposals send only public policy text.
 3. **Format limits found:** no "business days after the event" basis; facts the policy may need later

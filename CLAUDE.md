@@ -21,8 +21,9 @@ Stack: FastAPI + SQLAlchemy + SQLite backend, Vite + React 19 + TypeScript front
 - Backend tests: `python -m pytest app/tests -q` from `backend/` with the venv's python (399 tests). Lint:
   `python -m ruff check app` (ruff is not in requirements.txt; `pip install ruff` first).
 - Frontend checks: `npm run typecheck`, `npm run lint`, `npm run build`; browser tests `npm run test:e2e`
-  (resets the demo database; never run during a presentation). Run them against an offline backend
-  (`RIPPLE_OFFLINE=1`): with an AI key the assistant takes 15-60 s per message and the tests time out.
+  (resets the demo database; never run during a presentation). They pass offline and with the demo
+  setup (policy AI on, `RIPPLE_ASSISTANT_AI=0`); with the student assistant on a hosted model each
+  message waits up to the 8 s cap and the tests time out.
 - Acceptance: `docs/ACCEPTANCE.md`; `python scripts/check_baseline_tests.py` re-runs the original 112 tests.
 
 ## Non-negotiable invariants
@@ -92,7 +93,8 @@ Stack: FastAPI + SQLAlchemy + SQLite backend, Vite + React 19 + TypeScript front
 - SQLite with `create_all`, no Alembic; documents store absolute file paths.
 - Optional LLM uses OpenRouter (`OPENROUTER_MODEL`, default `openrouter/free`; this machine's
   git-ignored `.env` sets `stealth/crouton-alpha`). `OPENROUTER_POLICY_MODEL` for proposals;
-  `RIPPLE_ASSISTANT_AI=0` keeps the student assistant offline-fast. Hosted calls are capped on a wall
+  `RIPPLE_ASSISTANT_AI=0` keeps the student assistant offline-fast (the user's decision for the demo:
+  policy AI only). Hosted calls are capped on a wall
   clock (`llm.within`; `RIPPLE_ASSISTANT_TIMEOUT` 8 s total, `RIPPLE_POLICY_AI_TIMEOUT` 120 s), then
   fall back; the HTTP timeout alone doesn't stop a slow OpenRouter call. Never commit `.env`.
 - Calendar feed hides most locations, so "similar" means same kind of event at the same time, not place.
