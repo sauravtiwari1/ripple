@@ -170,10 +170,16 @@ class PolicyProposal(Base):
     ambiguities: Mapped[list] = mapped_column(JSON, default=list)
     new_facts: Mapped[list] = mapped_column(JSON, default=list)
     reason: Mapped[str | None]
-    status: Mapped[str] = mapped_column(default="proposed")  # proposed | failed
+    status: Mapped[str] = mapped_column(default="proposed")  # proposed | failed | drafted
     error: Mapped[str | None]
     duration_ms: Mapped[int] = mapped_column(default=0)
     created_at: Mapped[datetime] = mapped_column(default=now)
+    # Deterministic checks (services/policy/proposal_checks.py): {"ok", "problems", "warnings"}.
+    checks: Mapped[dict] = mapped_column(JSON, default=dict)
+    checked_at: Mapped[datetime | None] = mapped_column(default=None)
+    draft_version_id: Mapped[int | None] = mapped_column(
+        ForeignKey("policy_rules.id"), default=None
+    )
 
 
 class EventTemplate(Base):

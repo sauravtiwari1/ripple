@@ -508,7 +508,7 @@ export default function PolicyReview() {
                         <td>{v.effective_from}</td>
                         <td>
                           {v.origin === "ai"
-                            ? `AI · ${v.created_by}`
+                            ? `AI · ${v.created_by.replace(/^ai:/, "")}`
                             : v.created_by}
                         </td>
                         <td>{v.approved_by ?? "—"}</td>
@@ -637,6 +637,18 @@ export default function PolicyReview() {
                 onAsked={(body) => {
                   setDetail(body as RuleDetail);
                   void loadRules();
+                }}
+                onDrafted={(versionId, body) =>
+                  run(async () => {
+                    setDetail(body as RuleDetail);
+                    await loadRules();
+                    await previewVersion(versionId);
+                  }, "AI draft created. Review its impact before approving.")
+                }
+                onEdit={(definition) => {
+                  setEditing(definition as RuleDefinition);
+                  setJsonText(JSON.stringify(definition, null, 2));
+                  setPreview(null);
                 }}
               />
 

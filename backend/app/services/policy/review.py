@@ -288,8 +288,10 @@ def proposal_view(row, current_definition: dict | None) -> dict:
         "diff": impact.definition_diff(current_definition, row.definition)
         if row.definition is not None
         else [],
-        # Phase 10 adds deterministic validation; until then nothing here can become a draft.
-        "validated": False,
+        "checks": row.checks,
+        "draft_version_id": row.draft_version_id,
+        # Eligible to become a draft: passed every deterministic check and not drafted yet.
+        "validated": bool(row.checks.get("ok")) and row.status == "proposed",
     }
 
 

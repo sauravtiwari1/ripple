@@ -268,3 +268,10 @@ class PolicyProposalRequest(BaseModel):
     task_id: int | None = None
     note: str | None = Field(None, max_length=1000)
     _screen = field_validator("note")(ensure_safe_text)
+
+
+class PolicyProposalDraft(BaseModel):
+    """Turn a checked AI proposal into a draft. Warnings must be acknowledged explicitly."""
+
+    model_config = ConfigDict(extra="forbid")
+    acknowledge_warnings: bool = False

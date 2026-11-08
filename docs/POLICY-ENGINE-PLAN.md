@@ -18,7 +18,31 @@ proposes updates. Humans approve changes.** Branch `simplify-assistant`; baselin
 | 7 Admin review UI | Done | Seeded campus policy reviewer (`policy-admin`, role `policy_admin` in the `usm-policy` office), checked server-side on every `/api/policy/*` route; impact preview (`services/policy/impact.py`, `review.py`) over every recorded event: verdicts, deadlines, money, feasibility, tasks, field-level rule diff, exact source passages; approval and rollback must quote the current preview's digest; React screen at `/policy` (number editor, JSON editor, preview, approve/reject/rollback); 334 backend tests pass (+21 `test_policy_review.py`); 15/15 Playwright tests pass (+1 `policy.spec.ts`, with accessibility scans); ruff, ESLint, typecheck, build clean |
 | 8 Policy watcher | Done | `services/policy/watcher.py`: reads every cited URL (13 pages: HTML and PDF), normalizes and fingerprints the text, diffs sentences against the last readable snapshot, scores each cited passage by word-sequence coverage, and opens `policy_review_tasks` naming the sources and the rules that cite them; new `policy_source_snapshots`; reviewer API (`/api/policy/sources`, `/check`, `/review-tasks/{id}/close`) and a Source changes view at `/policy`; never touches rule versions, never calls an LLM; 347 backend tests pass (+13 `test_policy_watcher.py`); 16/16 Playwright tests pass; ruff, ESLint, typecheck clean |
 | 9 LLM proposals | Done | `services/policy/proposals.py`: asked only from an open source-change task or a reviewer's written request; sends the rule in effect, the format's closed vocabulary and the public passages / changed sentences directly (no retrieval index), with document text fenced and escaped; strict structured answer (`proposal` with full definition and verbatim quotes, `no_change`, `needs_new_fact`, `cannot_express`, plus ambiguities); every request recorded in `policy_proposals` (prompt digest, what was sent, model, outcome or error); never creates a draft or touches a rule; off without a key or offline; 10 per hour; AI proposals on the rule page and "Ask AI to draft" on source-change tasks; 359 backend tests pass (+12 `test_policy_proposals.py`); 16/16 Playwright tests pass |
-| 10 Validate AI proposals | Next | — |
+| 10 Validate AI proposals | Done | `services/policy/proposal_checks.py` checks every proposal deterministically on arrival and again before drafting: blocking problems (format, unknown facts/operators, IDs, code-like text, quotes not in the text sent, stale rule or sources, deadline moved across the event, broken rule set, non-changes) and warnings the reviewer must acknowledge (unquoted numbers, less strict verdicts, removed cases, order/primary source/new sources, ambiguities, instruction-like quotes, lifecycle keys); a passing proposal becomes an AI-authored draft (`ai:<model>`), which only a named person can approve after the impact preview; live OpenRouter model `stealth/crouton-alpha` configured locally (git-ignored `.env`); 386 backend tests pass (+27); 16/16 Playwright tests pass (offline backend) |
+| 11 AI-free evaluation guarantee | Next | — |
+
+**Phase 10 notes.** Live runs with `stealth/crouton-alpha` (OpenRouter, free, 1M context) on the
+SGA close-out sentence: (1) "two weeks" → "five business days following the event": the model
+proposed switching the deadline basis from `after_event` to `published_business_days`, which in
+RIPPLE counts business days *before* the event; the checks blocked it (`deadline_direction`). The
+prompt then gained a plain description of each lead basis and an explicit rule never to switch sides;
+the same input then returned `cannot_express` with the right reason. (2) "two weeks" → "three weeks":
+proposal 14 → 21 days with both receipts/report sentences quoted; every check passed with no warnings;
+"Create AI draft" → impact preview → approved by the reviewer in the running app (headless browser),
+labelled "AI · stealth/crouton-alpha", approved by policy-admin. 25–63 s per proposal. Quotes are
+matched against exactly what the model was sent (`policy_proposals.sent`), after Unicode, dash, quote
+and whitespace normalization; a quote that exists but under another source is only a warning. Numbers
+count as quoted as digits, number words, or weeks for day counts. Checks run at arrival and again at
+drafting time against the current state (a proposal goes stale when the rule in effect or a cited
+source version changes). "Edit as my own draft" loads the AI's definition into the reviewer's editor as
+their own (manual) draft. Existing `policy_proposals` tables gain the new columns in place (`ALTER
+TABLE`), keeping recorded proposals. Key handling: the key lives only in the git-ignored root `.env`,
+passed to uvicorn with `--env-file`; pytest never reads it. With the key set, the student assistant
+also uses the model and each demo message takes 15–60 s (answers correct, fallback to the built-in
+parser on failure), so the Playwright suite must run against an offline backend (`RIPPLE_OFFLINE=1`);
+`RIPPLE_ASSISTANT_AI=0` keeps the assistant on the built-in parser while proposals still use the key.
+Stealth models may log prompts; policy proposals send only public policy text, but the student
+assistant sends (redacted) event descriptions.
 
 **Phase 9 notes.** The model sees only: the rule's current definition, the format description
 (`rule_format` docstring) and its vocabulary (facts with kinds and values, operators, activities,

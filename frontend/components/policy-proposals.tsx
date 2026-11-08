@@ -3,7 +3,8 @@ import { Sparkles } from "lucide-react";
 import { post } from "./types";
 
 // AI-drafted proposals for one rule. A proposal is a suggestion with quotes for the reviewer to
-// judge; it never runs and can't be approved from here.
+// judge. Deterministic checks run on the server; only a proposal that passes them can become a
+// draft, and a draft still needs the reviewer's impact preview and approval.
 
 export type Proposal = {
   id: number;
@@ -20,12 +21,21 @@ export type Proposal = {
   ambiguities: string[];
   new_facts: { name: string; description: string; values: string[] }[];
   reason: string | null;
-  status: "proposed" | "failed";
+  status: "proposed" | "failed" | "drafted";
   error: string | null;
   created_at: string;
   diff: { path: string; before: unknown; after: unknown }[];
+  checks: {
+    ok?: boolean;
+    problems?: Finding[];
+    warnings?: Finding[];
+    checked_at?: string;
+  };
+  draft_version_id: number | null;
+  definition: Record<string, unknown> | null;
   validated: boolean;
 };
+type Finding = { code: string; message: string; path?: string };
 
 const OUTCOME: Record<string, [string, string]> = {
   proposal: ["Proposed change", "action"],
@@ -45,13 +55,18 @@ export default function PolicyProposals({
   proposals,
   aiAvailable,
   onAsked,
+  onDrafted,
+  onEdit,
 }: {
   ruleId: string;
   proposals: Proposal[];
   aiAvailable: boolean;
   onAsked: (detail: unknown) => void;
+  onDrafted: (versionId: number, detail: unknown) => void;
+  onEdit: (definition: Record<string, unknown>) => void;
 }) {
   const [note, setNote] = useState("");
+  const [acknowledged, setAcknowledged] = useState<Record<number, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -67,6 +82,28 @@ export default function PolicyProposals({
       setBusy(false);
     }
   };
+
+  const act = async (work: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const recheck = (p: Proposal) =>
+    act(async () => onAsked(await post(`/policy/proposals/${p.id}/check`)));
+  const draft = (p: Proposal) =>
+    act(async () => {
+      const body = await post<{ version_id: number }>(
+        `/policy/proposals/${p.id}/draft`,
+        { acknowledge_warnings: !!acknowledged[p.id] },
+      );
+      onDrafted(body.version_id, body);
+    });
 
   return (
     <section className="policy-proposals" aria-label="AI proposals">
@@ -189,12 +226,85 @@ export default function PolicyProposals({
               </ul>
             </div>
           )}
-          {!p.validated && p.outcome === "proposal" && (
-            <p className="policy-muted">
-              Not yet checked against the rule format and the quoted sources, so
-              it can&apos;t become a draft yet.
+          {(p.checks.problems?.length ?? 0) > 0 && (
+            <div className="policy-problems">
+              <b>Checks found problems, so this can&apos;t become a draft:</b>
+              <ul>
+                {p.checks.problems!.map((f, i) => (
+                  <li key={i}>{f.message}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {(p.checks.warnings?.length ?? 0) > 0 && (
+            <div className="policy-warning">
+              <b>Check before drafting:</b>
+              <ul>
+                {p.checks.warnings!.map((f, i) => (
+                  <li key={i}>{f.message}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {p.status === "drafted" && (
+            <p>
+              <span className="status-tag pass">Drafted</span> Now a draft
+              version: preview its impact and approve or reject it above.
             </p>
           )}
+          {p.validated && (
+            <p className="policy-muted">
+              Passed every check: format, facts, operators, quotes found in the
+              sources, sources and rule unchanged since.
+            </p>
+          )}
+          <div className="policy-actions">
+            {p.validated && (p.checks.warnings?.length ?? 0) > 0 && (
+              <label className="policy-ack">
+                <input
+                  type="checkbox"
+                  checked={!!acknowledged[p.id]}
+                  onChange={(ev) =>
+                    setAcknowledged({
+                      ...acknowledged,
+                      [p.id]: ev.target.checked,
+                    })
+                  }
+                />
+                I&apos;ve read the warnings
+              </label>
+            )}
+            {p.validated && (
+              <button
+                className="button primary"
+                onClick={() => draft(p)}
+                disabled={
+                  busy ||
+                  ((p.checks.warnings?.length ?? 0) > 0 && !acknowledged[p.id])
+                }
+              >
+                Create AI draft
+              </button>
+            )}
+            {p.definition && p.status !== "drafted" && (
+              <button
+                className="button ghost"
+                onClick={() => onEdit(p.definition!)}
+                disabled={busy}
+              >
+                Edit as my own draft
+              </button>
+            )}
+            {p.status === "proposed" && (
+              <button
+                className="text-button"
+                onClick={() => recheck(p)}
+                disabled={busy}
+              >
+                Check again
+              </button>
+            )}
+          </div>
         </article>
       ))}
     </section>

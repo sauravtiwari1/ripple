@@ -30,6 +30,12 @@ def enabled() -> bool:
     return bool(os.getenv("OPENROUTER_API_KEY")) and os.getenv("RIPPLE_OFFLINE", "0") != "1"
 
 
+def assistant_enabled() -> bool:
+    """The student assistant may use the model. RIPPLE_ASSISTANT_AI=0 keeps it on the built-in
+    parser (instant, offline) while policy proposals can still use the key."""
+    return enabled() and os.getenv("RIPPLE_ASSISTANT_AI", "1") != "0"
+
+
 def model() -> str:
     return os.getenv("OPENROUTER_MODEL", "openrouter/free")
 

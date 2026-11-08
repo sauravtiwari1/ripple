@@ -23,9 +23,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, select
 
-from app.models import PolicyProposal, PolicyReviewTask, PolicySource
+from app.models import PolicyProposal, PolicyReviewTask, PolicyRule, PolicySource
 from app.services.assistant import llm
-from app.services.policy import rule_store
+from app.services.policy import proposal_checks, rule_store
 from app.services.requirements import facts as registry
 from app.services.requirements import rule_format as rf
 from app.services.requirements.engine import CITATIONS, RULES
@@ -121,6 +121,7 @@ and everything the sources don't contradict exactly as it is.
 types, lead bases, money buckets and source ids in VOCABULARY. Never invent one. Never write code, \
 formulas or expressions.
 - Numbers in comparisons are integers or decimal strings such as "200.01", never floats.
+- A deadline's "lead.basis" decides which side of the event it falls on (see VOCABULARY.lead_bases). Never switch between a before-the-event basis and "after_event"; if the source's deadline can't be expressed with the bases listed, answer "cannot_express".
 - Unknown is not false: never turn a missing answer into a permissive outcome.
 - Quote only text that appears in SOURCE DOCUMENTS. If the sources are unclear or contradict each \
 other, list that in "ambiguities" and prefer "no_change" over guessing.
@@ -148,7 +149,12 @@ def vocabulary() -> dict:
         },
         "verdicts": list(rf.VERDICTS),
         "task_types": list(rf.TASK_TYPES),
-        "lead_bases": list(rf.LEAD_BASES),
+        "lead_bases": {
+            "published": "calendar days BEFORE the event (due date = event date - days)",
+            "published_business_days": "business days BEFORE the event (weekends skipped)",
+            "after_event": "calendar days AFTER the event (due date = event date + days); "
+            "there is no business-days-after basis",
+        },
         "money_buckets": list(rf.MONEY_BUCKETS),
         "food_routes": list(rf.FOOD_ROUTE_TAGS),
         "source_ids": sorted(CITATIONS),
@@ -308,4 +314,49 @@ def propose(
     row.duration_ms = int((time.perf_counter() - start) * 1000)
     db.add(row)
     db.flush()
+    recheck(db, row, today)
     return row
+
+
+def recheck(db, row: PolicyProposal, today: date) -> dict:
+    """Run the deterministic checks (proposal_checks.py) and store the result."""
+    row.checks = proposal_checks.check(db, row, today)
+    row.checked_at = datetime.now(timezone.utc)
+    db.flush()
+    return row.checks
+
+
+def to_draft(
+    db, proposal_id: int, *, actor: str, today: date, acknowledge_warnings: bool = False
+) -> PolicyRule:
+    """Turn a proposal that passes every check into an AI-authored draft, at the reviewer's
+    request. The draft still needs the reviewer's impact preview and approval to run."""
+    row = db.get(PolicyProposal, proposal_id)
+    if row is None:
+        raise ProposalError(f"no proposal {proposal_id}")
+    if row.status != "proposed":
+        raise ProposalError(f"proposal {proposal_id} is {row.status}")
+    checks = recheck(db, row, today)  # against the state now, not when it was made
+    if not checks["ok"]:
+        raise ProposalError(
+            "the proposal fails its checks: " + "; ".join(p["message"] for p in checks["problems"])
+        )
+    if checks["warnings"] and not acknowledge_warnings:
+        raise ProposalError("read and acknowledge the warnings first")
+    current = rule_store.in_effect(db, today).get(row.rule_id)
+    note = f"AI proposal #{row.id}, drafted at {actor}'s request: {row.summary or ''}"
+    try:
+        draft = rule_store.create_draft(
+            db,
+            row.definition,
+            actor=f"{rule_store.AI_PREFIX}{row.model}",
+            origin="ai",
+            note=note[:500],
+            based_on=current.id if current else None,
+            effective_from=today,
+        )
+    except rule_store.PolicyStoreError as exc:
+        raise ProposalError(str(exc)) from exc
+    row.status, row.draft_version_id = "drafted", draft.id
+    db.flush()
+    return draft

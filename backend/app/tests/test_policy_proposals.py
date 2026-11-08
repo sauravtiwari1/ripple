@@ -253,3 +253,16 @@ def test_proposal_api_is_reviewer_only_and_shows_the_diff(client, monkeypatch):
     )
     assert leaked.status_code == 422
     assert json.loads(json.dumps(proposal))["quotes"][0]["source_id"] == "sof-closeout"
+
+
+def test_the_assistant_switch_leaves_policy_proposals_available(monkeypatch):
+    from app.services.assistant import llm
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    monkeypatch.delenv("RIPPLE_OFFLINE", raising=False)
+    monkeypatch.setenv("RIPPLE_ASSISTANT_AI", "0")
+    assert (llm.assistant_enabled(), proposals.available()) == (False, True)
+    monkeypatch.setenv("RIPPLE_ASSISTANT_AI", "1")
+    assert (llm.assistant_enabled(), proposals.available()) == (True, True)
+    monkeypatch.setenv("RIPPLE_OFFLINE", "1")
+    assert (llm.assistant_enabled(), proposals.available()) == (False, False)

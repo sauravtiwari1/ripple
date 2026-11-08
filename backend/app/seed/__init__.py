@@ -157,6 +157,22 @@ def upgrade_policy_tables():
     }:
         with engine.begin() as conn:
             conn.exec_driver_sql("DROP TABLE policy_rules")
+    # Columns added to existing tables later: add them in place so stored records stay.
+    added = {
+        "policy_proposals": [
+            ("checks", "JSON NOT NULL DEFAULT '{}'"),
+            ("checked_at", "DATETIME"),
+            ("draft_version_id", "INTEGER REFERENCES policy_rules(id)"),
+        ]
+    }
+    for table, columns in added.items():
+        if not tables.has_table(table):
+            continue
+        present = {c["name"] for c in tables.get_columns(table)}
+        with engine.begin() as conn:
+            for name, ddl in columns:
+                if name not in present:
+                    conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
 
 
 def ensure_identities(db):

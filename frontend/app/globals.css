@@ -3307,3 +3307,9 @@ td:first-child b {
   gap: 4px;
   margin-right: 12px;
 }
+.policy-ack {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}

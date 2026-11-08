@@ -57,6 +57,7 @@ from app.schemas import (
     PolicyDecision,
     PolicyDraftCreate,
     PolicyPreviewRequest,
+    PolicyProposalDraft,
     PolicyProposalRequest,
     PolicyPublish,
     PolicyRollback,
@@ -510,6 +511,44 @@ def policy_propose(
     return {"proposal": next(p for p in detail["proposals"] if p["id"] == row.id), **detail}
 
 
+def proposal_rule(db, proposal_id: int):
+    row = db.get(PolicyProposal, proposal_id)
+    if row is None:
+        raise HTTPException(404, "Proposal not found.")
+    return row
+
+
+@app.post("/api/policy/proposals/{proposal_id}/check")
+def policy_proposal_check(proposal_id: int, user=Depends(reviewer), db=Depends(get_db)):
+    """Re-run the deterministic checks against the rules and sources as they are now."""
+    row = proposal_rule(db, proposal_id)
+    proposals.recheck(db, row, SCENARIO_DATE)
+    db.commit()
+    return review.rule_detail(db, row.rule_id, SCENARIO_DATE)
+
+
+@app.post("/api/policy/proposals/{proposal_id}/draft")
+def policy_proposal_draft(
+    proposal_id: int, body: PolicyProposalDraft, user=Depends(reviewer), db=Depends(get_db)
+):
+    """A proposal that passes every check becomes an AI-authored draft. It still needs the
+    reviewer's impact preview and approval before it can run."""
+    row = proposal_rule(db, proposal_id)
+    try:
+        draft = proposals.to_draft(
+            db,
+            proposal_id,
+            actor=user["id"],
+            today=SCENARIO_DATE,
+            acknowledge_warnings=body.acknowledge_warnings,
+        )
+    except proposals.ProposalError as exc:
+        db.commit()  # keep the refreshed check results
+        raise HTTPException(409, str(exc)) from exc
+    db.commit()
+    return {"version_id": draft.id, **review.rule_detail(db, row.rule_id, SCENARIO_DATE)}
+
+
 @app.post("/api/policy/versions/{version_id}/preview")
 def policy_preview(
     version_id: int, body: PolicyPreviewRequest, user=Depends(reviewer), db=Depends(get_db)
@@ -784,7 +823,7 @@ def assistant(event_id: int, body: AssistantRequest, user=Depends(identity), db=
     event, _ = event_access(db, user, event_id, True)
     meta = {"source": "rules", "model": None, "llm_calls": 0, "note": None}
     draft = None
-    if llm.enabled():
+    if llm.assistant_enabled():
         try:
             meta["llm_calls"] += 1
             draft = llm.extract(body.text, SCENARIO_DATE)
@@ -802,7 +841,7 @@ def assistant(event_id: int, body: AssistantRequest, user=Depends(identity), db=
     update_facts(db, event, user, FactUpdate(facts=planned, confirmed=False))
     view = event_view(db, event, user)
     package = view["package"]
-    if llm.enabled() and meta["source"] == "assistant":
+    if llm.assistant_enabled() and meta["source"] == "assistant":
         try:
             meta["llm_calls"] += 1
             wording = llm.reword(package)
@@ -828,7 +867,8 @@ def assistant(event_id: int, body: AssistantRequest, user=Depends(identity), db=
 
 @app.get("/api/assistant/status")
 def assistant_status(user=Depends(identity)):
-    return {"online": llm.enabled(), "model": llm.model() if llm.enabled() else None}
+    online = llm.assistant_enabled()
+    return {"online": online, "model": llm.model() if online else None}
 
 
 @app.post("/api/events/{event_id}/analyze", response_model=AnalysisResponse)
