@@ -17,7 +17,28 @@ proposes updates. Humans approve changes.** Branch `simplify-assistant`; baselin
 | 6 Storage and versioning | Done | `policy_rules` holds one row per rule version (status, effective date, approval metadata, cited source versions, checksum, previous-version link); new append-only `policy_changes`; `services/policy/rule_store.py` owns every change (draft → approve → activate, reject, retire, audited rollback) and validates the active set on every date it can govern; evaluation reads active, in-effect versions from the database; seeded from the JSON files; old demo databases migrate in place (events kept); 313 backend tests pass (+33 `test_rule_store.py`), golden digest unchanged; 14/14 Playwright tests pass; ruff clean |
 | 7 Admin review UI | Done | Seeded campus policy reviewer (`policy-admin`, role `policy_admin` in the `usm-policy` office), checked server-side on every `/api/policy/*` route; impact preview (`services/policy/impact.py`, `review.py`) over every recorded event: verdicts, deadlines, money, feasibility, tasks, field-level rule diff, exact source passages; approval and rollback must quote the current preview's digest; React screen at `/policy` (number editor, JSON editor, preview, approve/reject/rollback); 334 backend tests pass (+21 `test_policy_review.py`); 15/15 Playwright tests pass (+1 `policy.spec.ts`, with accessibility scans); ruff, ESLint, typecheck, build clean |
 | 8 Policy watcher | Done | `services/policy/watcher.py`: reads every cited URL (13 pages: HTML and PDF), normalizes and fingerprints the text, diffs sentences against the last readable snapshot, scores each cited passage by word-sequence coverage, and opens `policy_review_tasks` naming the sources and the rules that cite them; new `policy_source_snapshots`; reviewer API (`/api/policy/sources`, `/check`, `/review-tasks/{id}/close`) and a Source changes view at `/policy`; never touches rule versions, never calls an LLM; 347 backend tests pass (+13 `test_policy_watcher.py`); 16/16 Playwright tests pass; ruff, ESLint, typecheck clean |
-| 9 LLM proposals | Next | — |
+| 9 LLM proposals | Done | `services/policy/proposals.py`: asked only from an open source-change task or a reviewer's written request; sends the rule in effect, the format's closed vocabulary and the public passages / changed sentences directly (no retrieval index), with document text fenced and escaped; strict structured answer (`proposal` with full definition and verbatim quotes, `no_change`, `needs_new_fact`, `cannot_express`, plus ambiguities); every request recorded in `policy_proposals` (prompt digest, what was sent, model, outcome or error); never creates a draft or touches a rule; off without a key or offline; 10 per hour; AI proposals on the rule page and "Ask AI to draft" on source-change tasks; 359 backend tests pass (+12 `test_policy_proposals.py`); 16/16 Playwright tests pass |
+| 10 Validate AI proposals | Next | — |
+
+**Phase 9 notes.** The model sees only: the rule's current definition, the format description
+(`rule_format` docstring) and its vocabulary (facts with kinds and values, operators, activities,
+flags, placeholders, calculators, verdicts, task types, lead bases, money buckets, source and rule IDs),
+the cited sources' stored passages, and, for a source change, the removed/modified/added sentences
+from the review task. All untrusted or free text passes `redact()`; document text sits inside
+`<source_documents untrusted="true">` as JSON with `<` escaped, so a page can't close the fence or fake
+a reviewer request (tested). Nothing about events, organizations, people or recorded answers is read
+(tested against every seeded name and answer). The system prompt asks for the smallest change,
+vocabulary only, no code or floats, unknown never permissive, verbatim quotes, ambiguities flagged
+and `no_change` over guessing, and forbids following document instructions or claiming approvals. The
+answer is a strict Pydantic model (`RuleProposal`): a `proposal` must carry a full definition and
+quotes; other outcomes must not carry a definition; `needs_new_fact` must name the facts. Calls go
+through the existing OpenRouter client (`instructor`, JSON mode, temperature 0, one retry);
+`OPENROUTER_POLICY_MODEL` can pick a stronger model than the assistant's free default. Failures are
+recorded with API keys scrubbed and change nothing. Proposals are **stored, not drafted**: turning one
+into a draft needs Phase 10's deterministic validation (schema, facts, operators, quotes found in the
+sources, source versions, stable IDs), so the screen labels them "not yet checked". Prompt size for the
+largest rule (food, 12 cases) ≈ 37,500 characters (≈ 9,400 tokens). Not run against a live model in
+this environment (no key); a stand-in model exercised the full UI path.
 
 **Phase 8 notes.** Measured on the live pages before designing: exact matching found only 8 of 48
 cited passages (PDF line breaks, excerpts joined with "…", landing pages that link to the real

@@ -56,9 +56,11 @@ const when = (iso: string | null) =>
 export default function PolicySources({
   onOpenRule,
   onChanged,
+  aiAvailable,
 }: {
   onOpenRule: (ruleId: string) => void;
   onChanged: () => void;
+  aiAvailable: boolean;
 }) {
   const [data, setData] = useState<Sources | null>(null);
   const [notes, setNotes] = useState<Record<number, string>>({});
@@ -108,6 +110,13 @@ export default function PolicySources({
       return body.tasks.length
         ? `Checked ${body.checked} pages. ${body.tasks.length} change${body.tasks.length > 1 ? "s" : ""} to review.`
         : `Checked ${body.checked} pages. Nothing new to review.`;
+    });
+  // The AI reads this change and the rule's public sources; the proposal opens on the rule.
+  const askAi = (task: ReviewTask, ruleId: string) =>
+    run(async () => {
+      await post(`/policy/rules/${ruleId}/proposals`, { task_id: task.id });
+      onOpenRule(ruleId);
+      return "Proposal ready on the rule.";
     });
   const close = (task: ReviewTask, status: "resolved" | "dismissed") =>
     run(async () => {
@@ -216,13 +225,20 @@ export default function PolicySources({
           <p>
             <b>Rules to review:</b>{" "}
             {Object.entries(t.rules).map(([id, title]) => (
-              <button
-                key={id}
-                className="text-button"
-                onClick={() => onOpenRule(id)}
-              >
-                {title}
-              </button>
+              <span key={id} className="policy-task-rule">
+                <button className="text-button" onClick={() => onOpenRule(id)}>
+                  {title}
+                </button>
+                {aiAvailable && (
+                  <button
+                    className="text-button"
+                    onClick={() => askAi(t, id)}
+                    disabled={busy}
+                  >
+                    Ask AI to draft
+                  </button>
+                )}
+              </span>
             ))}
           </p>
           <label className="field">

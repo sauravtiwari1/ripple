@@ -146,6 +146,36 @@ class PolicyReviewTask(Base):
     resolution_note: Mapped[str | None] = mapped_column(default=None)
 
 
+class PolicyProposal(Base):
+    """An AI-drafted suggestion for a rule (services/policy/proposals.py), kept for audit.
+
+    A proposal is never a rule version: it can't run, and only becomes a draft after deterministic
+    validation and a human's decision. Every request is recorded, including failures."""
+
+    __tablename__ = "policy_proposals"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    rule_id: Mapped[str] = mapped_column(String, index=True)
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("policy_review_tasks.id"))
+    trigger: Mapped[str]  # source_change | reviewer_request
+    requested_by: Mapped[str]
+    request_note: Mapped[str | None]
+    model: Mapped[str]
+    based_on_version: Mapped[int]
+    prompt_digest: Mapped[str]
+    sent: Mapped[dict] = mapped_column(JSON, default=dict)  # exactly what the model was given
+    outcome: Mapped[str | None]  # proposal | no_change | needs_new_fact | cannot_express
+    summary: Mapped[str | None]
+    definition: Mapped[dict | None] = mapped_column(JSON, default=None)
+    quotes: Mapped[list] = mapped_column(JSON, default=list)
+    ambiguities: Mapped[list] = mapped_column(JSON, default=list)
+    new_facts: Mapped[list] = mapped_column(JSON, default=list)
+    reason: Mapped[str | None]
+    status: Mapped[str] = mapped_column(default="proposed")  # proposed | failed
+    error: Mapped[str | None]
+    duration_ms: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
 class EventTemplate(Base):
     __tablename__ = "event_templates"
     id: Mapped[int] = mapped_column(primary_key=True)

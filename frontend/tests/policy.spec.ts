@@ -145,4 +145,11 @@ test("source changes lists every watched page and passes accessibility checks", 
   await expect(section.getByRole("row")).toHaveCount(14);
   await expect(section.getByText("not checked").first()).toBeVisible();
   await audit(page);
+  // Without an OpenRouter key the AI is off, and the rule page says so.
+  await page
+    .getByRole("button", { name: /Receipts and report for SGA/ })
+    .click();
+  const ai = page.getByRole("region", { name: "AI proposals" });
+  await expect(ai).toContainText("AI proposals are off");
+  await expect(ai).toContainText("No proposals yet.");
 });

@@ -34,6 +34,7 @@ from app.models import (
     Membership,
     Organization,
     PolicyChange,
+    PolicyProposal,
     PolicyReviewTask,
     PolicyRule,
     PolicySource,
@@ -56,6 +57,7 @@ from app.schemas import (
     PolicyDecision,
     PolicyDraftCreate,
     PolicyPreviewRequest,
+    PolicyProposalRequest,
     PolicyPublish,
     PolicyRollback,
     PolicyRollbackPreview,
@@ -77,7 +79,7 @@ from app.services.assistant.package import apply_wording, build_package
 from app.services.assistant.parser import local_parse, merge
 from app.services.documents.packet import compile_packet
 from app.services.extraction.parser import extract_pdf
-from app.services.policy import review, rule_store, watcher
+from app.services.policy import proposals, review, rule_store, watcher
 from app.services.policy.engine import evaluate
 from app.services.policy.rule_store import PolicyStoreError
 from app.services.requirements.engine import LEVELS, RULES, applicable, evaluate_plan, joined
@@ -448,7 +450,11 @@ def checked_preview(preview: dict, quoted: str):
 
 @app.get("/api/policy/rules")
 def policy_rules(user=Depends(reviewer), db=Depends(get_db)):
-    return {"today": SCENARIO_DATE.isoformat(), "rules": review.rules_overview(db, SCENARIO_DATE)}
+    return {
+        "today": SCENARIO_DATE.isoformat(),
+        "ai_available": proposals.available(),
+        "rules": review.rules_overview(db, SCENARIO_DATE),
+    }
 
 
 @app.get("/api/policy/rules/{rule_id}")
@@ -478,6 +484,30 @@ def policy_draft(rule_id: str, body: PolicyDraftCreate, user=Depends(reviewer), 
         raise refused(exc) from exc
     db.commit()
     return {"version_id": row.id, **review.rule_detail(db, rule_id, SCENARIO_DATE)}
+
+
+@app.post("/api/policy/rules/{rule_id}/proposals")
+def policy_propose(
+    rule_id: str, body: PolicyProposalRequest, user=Depends(reviewer), db=Depends(get_db)
+):
+    """Ask the AI to draft a change. The proposal is recorded for review; it is not a rule."""
+    if rule_id not in RULES:
+        raise HTTPException(404, "Rule not found.")
+    try:
+        row = proposals.propose(
+            db,
+            rule_id=rule_id,
+            actor=user["id"],
+            today=SCENARIO_DATE,
+            task_id=body.task_id,
+            note=body.note,
+        )
+    except proposals.ProposalError as exc:
+        db.rollback()
+        raise HTTPException(409, str(exc)) from exc
+    db.commit()
+    detail = review.rule_detail(db, rule_id, SCENARIO_DATE)
+    return {"proposal": next(p for p in detail["proposals"] if p["id"] == row.id), **detail}
 
 
 @app.post("/api/policy/versions/{version_id}/preview")
@@ -1461,6 +1491,7 @@ def reset(user=Depends(identity), db=Depends(get_db)):
     db.execute(delete(Membership))
     db.execute(delete(Session))
     db.execute(delete(User))
+    db.execute(delete(PolicyProposal))
     db.execute(delete(PolicyReviewTask))
     db.execute(delete(PolicySourceSnapshot))
     db.execute(delete(PolicyChange))

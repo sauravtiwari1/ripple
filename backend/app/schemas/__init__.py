@@ -259,3 +259,12 @@ class PolicyTaskDecision(BaseModel):
     status: Literal["resolved", "dismissed"]
     note: str = Field(min_length=1, max_length=500)
     _screen = field_validator("note")(ensure_safe_text)
+
+
+class PolicyProposalRequest(BaseModel):
+    """Ask the AI for a proposal: from an open source-change task, or with the reviewer's question."""
+
+    model_config = ConfigDict(extra="forbid")
+    task_id: int | None = None
+    note: str | None = Field(None, max_length=1000)
+    _screen = field_validator("note")(ensure_safe_text)

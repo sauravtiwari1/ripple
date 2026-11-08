@@ -7,6 +7,7 @@ import {
 } from "react";
 import { ArrowLeft, Eye, History, RotateCcw, ShieldCheck } from "lucide-react";
 import { api, ApiError, post, type Me } from "./types";
+import PolicyProposals, { type Proposal } from "./policy-proposals";
 import PolicySources from "./policy-sources";
 import { Mark } from "./workspace-states";
 
@@ -61,6 +62,7 @@ type RuleDetail = {
   versions: Version[];
   history: HistoryEntry[];
   passages: Passage[];
+  proposals: Proposal[];
 };
 type FieldChange = { before: unknown; after: unknown };
 type RequirementChange = {
@@ -197,6 +199,7 @@ export default function PolicyReview() {
   const [denied, setDenied] = useState<string | null>(null);
   const [rules, setRules] = useState<RuleSummary[]>([]);
   const [today, setToday] = useState("");
+  const [aiAvailable, setAiAvailable] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<RuleDetail | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -213,11 +216,14 @@ export default function PolicyReview() {
   const isReviewer = me?.memberships.some((m) => m.role === "policy_admin");
 
   const loadRules = useCallback(async () => {
-    const body = await api<{ today: string; rules: RuleSummary[] }>(
-      "/policy/rules",
-    );
+    const body = await api<{
+      today: string;
+      ai_available: boolean;
+      rules: RuleSummary[];
+    }>("/policy/rules");
     setRules(body.rules);
     setToday(body.today);
+    setAiAvailable(body.ai_available);
   }, []);
   const loadRule = useCallback(async (ruleId: string) => {
     setDetail(await api<RuleDetail>(`/policy/rules/${ruleId}`));
@@ -450,6 +456,7 @@ export default function PolicyReview() {
           {selected === SOURCES ? (
             <PolicySources
               onOpenRule={choose}
+              aiAvailable={aiAvailable}
               onChanged={() => void loadRules()}
             />
           ) : !detail || !selected || detail.rule_id !== selected ? (
@@ -622,6 +629,16 @@ export default function PolicyReview() {
                   onDecide={decide}
                 />
               )}
+
+              <PolicyProposals
+                ruleId={selected}
+                proposals={detail.proposals}
+                aiAvailable={aiAvailable}
+                onAsked={(body) => {
+                  setDetail(body as RuleDetail);
+                  void loadRules();
+                }}
+              />
 
               <h3>Source passages</h3>
               <ul className="policy-passages">

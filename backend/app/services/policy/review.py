@@ -9,7 +9,7 @@ from datetime import date, datetime, timezone
 
 from sqlalchemy import select
 
-from app.models import PolicyReviewTask, PolicyRule, PolicySourceSnapshot
+from app.models import PolicyProposal, PolicyReviewTask, PolicyRule, PolicySourceSnapshot
 from app.services.policy import impact, watcher
 from app.services.policy import rule_store as store
 from app.services.policy.rule_store import PolicyStoreError
@@ -109,6 +109,7 @@ def rule_detail(db, rule_id: str, today: date) -> dict:
             for c in reversed(store.history(db, rule_id))
         ],
         "passages": impact.passages(db, rows),
+        "proposals": rule_proposals(db, rule_id, today),
     }
 
 
@@ -267,3 +268,37 @@ def close_task(db, task_id: int, *, actor: str, status: str, note: str):
     task.status, task.resolved_by, task.resolution_note = status, actor, note
     task.resolved_at = datetime.now(timezone.utc)
     return task
+
+
+# AI proposals
+
+
+PROPOSAL_FIELDS = (
+    "id", "rule_id", "task_id", "trigger", "requested_by", "request_note", "model",
+    "based_on_version", "outcome", "summary", "quotes", "ambiguities", "new_facts", "reason",
+    "status", "error", "duration_ms",
+)  # fmt: skip
+
+
+def proposal_view(row, current_definition: dict | None) -> dict:
+    return {
+        **{f: getattr(row, f) for f in PROPOSAL_FIELDS},
+        "created_at": _iso(row.created_at),
+        "definition": row.definition,
+        "diff": impact.definition_diff(current_definition, row.definition)
+        if row.definition is not None
+        else [],
+        # Phase 10 adds deterministic validation; until then nothing here can become a draft.
+        "validated": False,
+    }
+
+
+def rule_proposals(db, rule_id: str, today: date, limit: int = 10) -> list[dict]:
+    current = store.in_effect(db, today).get(rule_id)
+    rows = db.scalars(
+        select(PolicyProposal)
+        .where(PolicyProposal.rule_id == rule_id)
+        .order_by(PolicyProposal.id.desc())
+        .limit(limit)
+    )
+    return [proposal_view(r, current.definition if current else None) for r in rows]

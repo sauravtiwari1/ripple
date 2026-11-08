@@ -3289,3 +3289,21 @@ td:first-child b {
 .policy-sources .policy-table td {
   overflow-wrap: anywhere;
 }
+.policy-proposals {
+  display: grid;
+  gap: 12px;
+}
+.policy-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+.policy-ask .field {
+  flex: 1 1 320px;
+}
+.policy-task-rule {
+  display: inline-flex;
+  gap: 4px;
+  margin-right: 12px;
+}
