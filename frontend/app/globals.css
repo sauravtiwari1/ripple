@@ -3036,7 +3036,7 @@ td:first-child b {
 }
 .policy-layout {
   display: grid;
-  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  grid-template-columns: minmax(200px, 250px) minmax(0, 1fr);
   gap: 32px;
   max-width: 1240px;
   margin: 0 auto;
@@ -3248,13 +3248,24 @@ td:first-child b {
 .policy-change {
   margin-right: 10px;
 }
-@media (max-width: 760px) {
+.policy-scroll {
+  overflow-x: auto;
+}
+.policy-table.versions td {
+  white-space: nowrap;
+}
+.policy-warning {
+  padding: 8px 12px;
+  border-left: 3px solid var(--gold-line);
+  background: var(--gold-tint);
+  font-size: 13px;
+}
+@media (max-width: 900px) {
   .policy-layout {
     grid-template-columns: 1fr;
     padding: 16px;
   }
-  .policy-table {
-    display: block;
-    overflow-x: auto;
+  .policy-list ul {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   }
 }

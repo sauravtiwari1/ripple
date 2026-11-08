@@ -15,7 +15,28 @@ proposes updates. Humans approve changes.** Branch `simplify-assistant`; baselin
 | 4 Output layer | Done | `services/requirements/outputs.py` holds every post-rule calculation (office answers, calendar/business/after-event deadlines, feasibility, offices, Decimal money buckets), moved byte-for-byte; `finish()` is the single entry used by both engines; `evaluator.evaluate_plan_from_rules()` is the full rule-driven pipeline in `evaluate_plan()`'s shape; 275 tests pass (+32 `test_outputs.py`); 6,000 plans identical; ruff clean |
 | 5 Migration | Done | All 23 rules are JSON decision tables (44 cases); each rule alone and all together matched the legacy engine on every field of 6,000 plans; the harness caught 3 planted bugs; legacy Python rules removed (`engine.py` 1,366 → ~525 lines); `test_policy_equivalence.py` pins the legacy output digest; 280 backend tests pass; all 14 Playwright browser tests (full 7-step demo, offline, accessibility, roles) pass against the new engine |
 | 6 Storage and versioning | Done | `policy_rules` holds one row per rule version (status, effective date, approval metadata, cited source versions, checksum, previous-version link); new append-only `policy_changes`; `services/policy/rule_store.py` owns every change (draft → approve → activate, reject, retire, audited rollback) and validates the active set on every date it can govern; evaluation reads active, in-effect versions from the database; seeded from the JSON files; old demo databases migrate in place (events kept); 313 backend tests pass (+33 `test_rule_store.py`), golden digest unchanged; 14/14 Playwright tests pass; ruff clean |
-| 7 Admin review UI | Next | — |
+| 7 Admin review UI | Done | Seeded campus policy reviewer (`policy-admin`, role `policy_admin` in the `usm-policy` office), checked server-side on every `/api/policy/*` route; impact preview (`services/policy/impact.py`, `review.py`) over every recorded event: verdicts, deadlines, money, feasibility, tasks, field-level rule diff, exact source passages; approval and rollback must quote the current preview's digest; React screen at `/policy` (number editor, JSON editor, preview, approve/reject/rollback); 334 backend tests pass (+21 `test_policy_review.py`); 15/15 Playwright tests pass (+1 `policy.spec.ts`, with accessibility scans); ruff, ESLint, typecheck, build clean |
+| 8 Policy watcher | Next | — |
+
+**Phase 7 notes.** R7 decided as recommended: a separate seeded reviewer identity in its own
+office (`auth.policy_reviewer()`); advisors and treasurers get 403 on every review route, client-sent
+roles are ignored, and the reviewer has no access to student events. Existing databases gain the
+reviewer through `seed.ensure_identities()` without touching other records. The **impact preview**
+evaluates every recorded event with the current and the proposed active set (built by
+`rule_store.rules_if_activated()` / `rules_if_rolled_back()`, the same code the real transitions use)
+on the later of today and the effective date, and returns only requirement outcomes (verdict, due
+date, lateness, lead time, amount, money bucket, wording), feasibility and task-list changes, plus the
+rule's field-level diff (`cases[label].then.lead.days: 28 → 21`) and the exact cited passages with
+the source version each version was written against. It never writes and never returns guidance
+text, plan facts or documents. Its SHA-256 digest covers version, checksum, date, definitions,
+passages and impact; approve, publish and rollback must quote it, so approving for another date,
+after an event changed, or after the rule set changed is refused ("Preview again"). A preview with
+rule-set problems shows them and cannot be approved. `workflow.task_specs()` was extracted (pure) from
+`sync_tasks()` so task changes can be previewed. Drafts take an explicit `effective_from` (the stored
+definition has no lifecycle keys); the API defaults it to the demo's today. The number editor lists
+comparison thresholds, calculator limits and lead days by readable path; wording is not changed with
+a number (a browser walk-through showed "4-week minimum" surviving a 28 → 21 edit), so the editor warns
+and the diff lists every changed field. Not enforced: approver ≠ drafter (single demo reviewer).
 
 **Phase 6 notes.** Lifecycle: `draft --approve--> approved --activate--> active --> retired`
 (`draft --reject--> rejected`). A version's content never changes once stored (SHA-256 checksum,

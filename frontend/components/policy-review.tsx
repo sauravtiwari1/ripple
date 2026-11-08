@@ -454,63 +454,66 @@ export default function PolicyReview() {
               </header>
 
               <h3>Versions</h3>
-              <table className="policy-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Version</th>
-                    <th scope="col">State</th>
-                    <th scope="col">Effective</th>
-                    <th scope="col">Written by</th>
-                    <th scope="col">Approved by</th>
-                    <th scope="col">
-                      <span className="sr-only">Actions</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {detail.versions.map((v) => (
-                    <tr key={v.id}>
-                      <td>v{v.version}</td>
-                      <td>
-                        <span
-                          className={`status-tag ${STATE_TAG[v.state] ?? ""}`}
-                        >
-                          {v.state.replace("_", " ")}
-                        </span>
-                      </td>
-                      <td>{v.effective_from}</td>
-                      <td>
-                        {v.origin === "ai"
-                          ? `AI · ${v.created_by}`
-                          : v.created_by}
-                      </td>
-                      <td>{v.approved_by ?? "—"}</td>
-                      <td>
-                        {v.status === "draft" || v.status === "approved" ? (
-                          <button
-                            className="text-button"
-                            onClick={() => run(() => previewVersion(v.id))}
-                            disabled={busy}
-                          >
-                            <Eye size={14} aria-hidden="true" /> Preview impact
-                          </button>
-                        ) : v.activated_at &&
-                          v.state !== "in_effect" &&
-                          v.state !== "scheduled" ? (
-                          <button
-                            className="text-button"
-                            onClick={() => previewRollback(v.version)}
-                            disabled={busy}
-                          >
-                            <RotateCcw size={14} aria-hidden="true" /> Roll back
-                            to v{v.version}
-                          </button>
-                        ) : null}
-                      </td>
+              <div className="policy-scroll">
+                <table className="policy-table versions">
+                  <thead>
+                    <tr>
+                      <th scope="col">Version</th>
+                      <th scope="col">State</th>
+                      <th scope="col">Effective</th>
+                      <th scope="col">Written by</th>
+                      <th scope="col">Approved by</th>
+                      <th scope="col">
+                        <span className="sr-only">Actions</span>
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {detail.versions.map((v) => (
+                      <tr key={v.id}>
+                        <td>v{v.version}</td>
+                        <td>
+                          <span
+                            className={`status-tag ${STATE_TAG[v.state] ?? ""}`}
+                          >
+                            {v.state.replace("_", " ")}
+                          </span>
+                        </td>
+                        <td>{v.effective_from}</td>
+                        <td>
+                          {v.origin === "ai"
+                            ? `AI · ${v.created_by}`
+                            : v.created_by}
+                        </td>
+                        <td>{v.approved_by ?? "—"}</td>
+                        <td>
+                          {v.status === "draft" || v.status === "approved" ? (
+                            <button
+                              className="text-button"
+                              onClick={() => run(() => previewVersion(v.id))}
+                              disabled={busy}
+                            >
+                              <Eye size={14} aria-hidden="true" /> Preview
+                              impact
+                            </button>
+                          ) : v.activated_at &&
+                            v.state !== "in_effect" &&
+                            v.state !== "scheduled" ? (
+                            <button
+                              className="text-button"
+                              onClick={() => previewRollback(v.version)}
+                              disabled={busy}
+                            >
+                              <RotateCcw size={14} aria-hidden="true" /> Roll
+                              back to v{v.version}
+                            </button>
+                          ) : null}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
 
               <label className="field policy-date">
                 <span>
@@ -535,6 +538,12 @@ export default function PolicyReview() {
                     Change a number, or edit the full rule below. Only
                     registered facts, operators and sources are accepted; the
                     server validates every draft.
+                  </p>
+                  <p className="policy-warning">
+                    Wording isn't updated with a number. If a summary or note
+                    states the old value (for example "4-week minimum"), edit it
+                    in the rule below too; the preview lists every changed
+                    field.
                   </p>
                   <div className="policy-numbers">
                     {numbers.map((f) => (

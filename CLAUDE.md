@@ -18,7 +18,7 @@ Stack: FastAPI + SQLAlchemy + SQLite backend, Vite + React 19 + TypeScript front
 - Frontend (127.0.0.1:3000), from `frontend/`: `npm ci` once, then `npm run dev` (proxies `/api` to :8000).
   Use `127.0.0.1`, not `localhost` (session cookies are host-specific). `scripts/*.sh` are macOS/Linux only.
 - Offline/pitch: set `RIPPLE_OFFLINE=1` (no LLM, no calendar download; the saved calendar copy is still read).
-- Backend tests: `python -m pytest app/tests -q` from `backend/` with the venv's python (313 tests). Lint:
+- Backend tests: `python -m pytest app/tests -q` from `backend/` with the venv's python (334 tests). Lint:
   `python -m ruff check app` (ruff is not in requirements.txt; `pip install ruff` first).
 - Frontend checks: `npm run typecheck`, `npm run lint`, `npm run build`; browser tests `npm run test:e2e`
   (resets the demo database; never run during a presentation).
@@ -50,7 +50,9 @@ Stack: FastAPI + SQLAlchemy + SQLite backend, Vite + React 19 + TypeScript front
 ## Conventions
 - Policy change: a new rule version. In the database, only through `services/policy/rule_store.py`
   (draft → human approve → activate; rollback/retire need a reason; every change lands in
-  `policy_changes`); never write `policy_rules` directly. In the seed files
+  `policy_changes`); never write `policy_rules` directly. Reviewers use `/policy` (API `/api/policy/*`,
+  `auth.policy_reviewer`, demo identity `policy-admin`); approval quotes the impact-preview digest
+  (`services/policy/impact.py`, `review.py`); tests `test_policy_review.py`, `frontend/tests/policy.spec.ts`. In the seed files
   (`app/policy_data/usm/rules/`), bump `version` with any content or `effective_from` change (the seed
   refuses otherwise). Format, operators, facts, placeholders, calculators:
   `services/requirements/rule_format.py`; plan: `docs/POLICY-ENGINE-PLAN.md`.
