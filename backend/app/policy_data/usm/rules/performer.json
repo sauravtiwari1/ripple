@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "performer",
+  "title": "Paying a performer or speaker",
+  "description": "Paying an individual with university money needs Tax Compliance review and a PSA.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2026-03-01",
+  "order": 150,
+  "primary_source": "purchasing-101-contractors",
+  "reads_fields": ["activities", "funding_source"],
+  "applies_when": {
+    "all": [
+      {"has_activity": "performer"},
+      {"fact": "university_money", "is": true}
+    ]
+  },
+  "cases": [
+    {
+      "label": "individual paid with university money",
+      "when": "always",
+      "then": {
+        "verdict": "ACTION",
+        "summary": "Paying an individual (a DJ, speaker, or photographer who isn't a company) with university money needs Tax Compliance review and a signed personal services agreement (PSA).",
+        "action": "Send the performer's details to Tax Compliance and prepare the PSA.",
+        "office": "Tax Compliance · Procurement",
+        "sources": ["purchasing-101-contractors"],
+        "short": "Send performer details to Tax Compliance",
+        "task_type": "official"
+      }
+    }
+  ]
+}

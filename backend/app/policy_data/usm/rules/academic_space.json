@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "id": "academic_space",
+  "title": "Food and sound in academic buildings",
+  "description": "Academic buildings allow no food or drink and no amplified sound.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2026-05-13",
+  "order": 40,
+  "primary_source": "ppm-academic-space",
+  "reads_fields": ["venue", "activities"],
+  "applies_when": {
+    "all": [
+      {"fact": "academic_space", "is": true},
+      {
+        "any": [
+          {"has_activity": "food"},
+          {"has_activity": "bake_sale"},
+          {"has_activity": "performer"}
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "label": "food or sound in an academic building",
+      "when": "always",
+      "then": {
+        "verdict": "NOT_ALLOWED",
+        "summary": "Academic buildings allow no food or drink and no amplified sound (Registrar's Office).",
+        "action": "Drop the {problems}, or move the event.",
+        "office": "Registrar's Office · Leadership & Student Involvement",
+        "sources": ["ppm-academic-space"],
+        "short": "No food or sound in academic buildings",
+        "alternative": "Hold it in a Union, residence hall, or outdoor space instead."
+      }
+    }
+  ]
+}

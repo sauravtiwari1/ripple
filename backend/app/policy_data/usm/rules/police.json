@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "id": "police",
+  "title": "Campus police",
+  "description": "Money changing hands needs a paid UPD officer; other larger or bake-sale events are a question for LSI.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2026-05-13",
+  "order": 190,
+  "primary_source": "ppm-upd-money",
+  "reads_fields": ["outside_guests", "scale", "attendee_count", "money_collected", "alcohol"],
+  "applies_when": {"fact": "on_campus", "is": true},
+  "cases": [
+    {
+      "label": "money changes hands",
+      "when": {"fact": "money_collected", "is": true},
+      "then": {
+        "verdict": "ACTION",
+        "title": "Campus police officer",
+        "summary": "Money changes hands at this event, so LSI requires you to pay for a UPD officer before the event can be approved.",
+        "action": "Book and pay for a UPD officer: $112 an hour with a three-hour minimum ($336), paid at UPD in cash, cashier's check, or money order.",
+        "office": "University Police (UPD)",
+        "sources": ["ppm-upd-money", "advisor-upd-cost"],
+        "short": "Pay for a UPD officer",
+        "task_type": "official",
+        "amount": {"money": "336.00"},
+        "lead": {
+          "days": 7,
+          "basis": "published",
+          "note": "paid before the Eagle Hub form is approved, 7 days before the event"
+        },
+        "sets": ["police_paid"]
+      }
+    },
+    {
+      "label": "bake sale",
+      "when": {"has_activity": "bake_sale"},
+      "then": {
+        "verdict": "ASK",
+        "summary": "LSI's manual says any event where money changes hands needs a paid UPD officer, but it also lists bake sales as smaller events. It doesn't settle which applies.",
+        "action": "Ask LSI whether your bake sale needs an officer. If it does, it's $112 an hour with a three-hour minimum ($336), paid at UPD in cash, cashier's check, or money order.",
+        "office": "University Police (via LSI)",
+        "sources": ["ppm-upd-money", "advisor-upd-cost"],
+        "short": "Ask LSI if police are needed",
+        "task_type": "question"
+      }
+    },
+    {
+      "label": "special event",
+      "when": {"fact": "special_event", "is": true},
+      "then": {
+        "verdict": "ASK",
+        "summary": "UPD is notified of every event. Larger events, or events with outside guests, minors, or alcohol, may need an officer, and that has a cost.",
+        "action": "Ask LSI whether an officer is required. If one is, it's $112 an hour with a three-hour minimum ($336), paid at UPD in cash, cashier's check, or money order.",
+        "office": "University Police (via LSI)",
+        "sources": ["lsi-police", "advisor-upd-cost"],
+        "short": "Ask LSI if police are needed",
+        "task_type": "question",
+        "evidence_level": 1
+      }
+    }
+  ]
+}

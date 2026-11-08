@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "sga_funding",
+  "title": "SGA funding approval",
+  "description": "SGA Student Organizational Funding needs an info meeting and an approved application.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2026-08-01",
+  "order": 200,
+  "primary_source": "sof-apply",
+  "reads_fields": ["funding_source"],
+  "applies_when": {"fact": "sga", "is": true},
+  "cases": [
+    {
+      "label": "SGA pays",
+      "when": "always",
+      "then": {
+        "verdict": "ACTION",
+        "summary": "SGA's Student Organizational Funding needs a mandatory info meeting and an application. Applications open the first day of each semester and close a month later (this fall: Sep 1 to Oct 1).",
+        "action": "Make sure SGA approved funding for this event, and keep the approval with your records.",
+        "office": "SGA (Chief Justice)",
+        "sources": ["sof-apply", "lsi-sof"],
+        "short": "Confirm SGA approved this funding",
+        "task_type": "official"
+      }
+    }
+  ]
+}

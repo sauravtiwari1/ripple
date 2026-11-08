@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "structures",
+  "title": "Tent or stage approval",
+  "description": "Tents and stages need Event Services and Physical Plant approval; no published rule settles it. Covered by the inflatable question when both are planned.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2026-08-01",
+  "order": 130,
+  "primary_source": "staked-items",
+  "reads_fields": ["activities", "venue"],
+  "applies_when": {
+    "all": [
+      {"has_activity": "tent_or_stage"},
+      {"not": {"has_activity": "inflatable"}}
+    ]
+  },
+  "cases": [
+    {
+      "label": "tent or stage",
+      "when": "always",
+      "then": {
+        "verdict": "ASK",
+        "summary": "Posted USM guidance says a tent or stage needs Event Services and Physical Plant approval. No published rule says whether it's allowed at the {venue}, or what anchoring, insurance, or notice they need.",
+        "action": "Ask Event Services and Physical Plant whether a tent or stage can be used at the {venue} on your date, and what they need from you and the vendor.",
+        "office": "Event Services · Physical Plant",
+        "sources": ["staked-items"],
+        "short": "Ask Event Services about the tent or stage",
+        "task_type": "question"
+      }
+    }
+  ]
+}

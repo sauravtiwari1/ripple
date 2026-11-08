@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "id": "org_registration",
+  "title": "Organization registered for the year",
+  "description": "On-campus events need an organization registered for that academic year.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2026-08-01",
+  "order": 30,
+  "primary_source": "lsi-org-registered",
+  "reads_fields": ["event_date"],
+  "applies_when": {"fact": "on_campus", "is": true},
+  "cases": [
+    {
+      "label": "on campus",
+      "when": "always",
+      "then": {
+        "verdict": "INFO",
+        "summary": "Your organization must be registered for the academic year the event falls in. Registration opens each spring for the next year.",
+        "action": "Re-register the organization each spring, before planning next year's events.",
+        "office": "Leadership & Student Involvement",
+        "sources": ["lsi-org-registered"],
+        "short": "Re-register your org each spring"
+      }
+    }
+  ]
+}

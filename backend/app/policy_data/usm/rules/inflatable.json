@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "id": "inflatable",
+  "title": "Inflatable approval",
+  "description": "Inflatables need Physical Plant (on lawns) or Event Services and Physical Plant approval; no published rule settles it.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2026-08-01",
+  "order": 120,
+  "primary_source": "lawn-inflatables",
+  "reads_fields": ["activities", "venue"],
+  "applies_when": {"has_activity": "inflatable"},
+  "cases": [
+    {
+      "label": "on a lawn",
+      "when": {"fact": "venue", "is": "outdoor_space"},
+      "then": {
+        "verdict": "ASK",
+        "summary": "USM policy says lawn space may be used for inflatables only under Physical Plant's supervision and approval. It doesn't say what they need from you or how far ahead.",
+        "action": "Ask Physical Plant to approve and supervise the inflatable on the lawn for your date, and what they need from you and the vendor.",
+        "office": "Physical Plant",
+        "sources": ["lawn-inflatables"],
+        "short": "Ask Physical Plant about the inflatable",
+        "task_type": "question"
+      }
+    },
+    {
+      "label": "anywhere else",
+      "when": "always",
+      "then": {
+        "verdict": "ASK",
+        "summary": "Posted USM guidance says an inflatable needs Event Services and Physical Plant approval. No published rule says whether it's allowed at the {venue}, or what anchoring, insurance, or notice they need.",
+        "action": "Ask Event Services and Physical Plant whether an inflatable can be used at the {venue} on your date, and what they need from you and the vendor.",
+        "office": "Event Services · Physical Plant",
+        "sources": ["staked-items"],
+        "short": "Ask Event Services about the inflatable",
+        "task_type": "question"
+      }
+    }
+  ]
+}

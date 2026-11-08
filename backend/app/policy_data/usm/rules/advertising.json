@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "id": "advertising",
+  "title": "Advertising your event",
+  "description": "Advertise only after Eagle Hub approval; SGA-funded ads carry SGA's open-to-all line.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2026-05-13",
+  "order": 230,
+  "primary_source": "ppm-advertising",
+  "reads_fields": ["funding_source", "activities"],
+  "applies_when": "always",
+  "cases": [
+    {
+      "label": "every event",
+      "when": "always",
+      "then": {
+        "verdict": "ACTION",
+        "summary": [
+          {"text": "Don't advertise until Eagle Hub shows the event as Approved"},
+          {"text": ", UPD is paid,", "when": {"flag": "police_paid"}},
+          {"text": " and the space is booked. Every flyer and post must name your organization, and printed signs can only go where the Sign Policy allows."},
+          {"text": " SGA-funded events must say: “This activity/event is open to all students at the University of Southern Mississippi.”", "when": {"fact": "sga", "is": true}}
+        ],
+        "action": [
+          {"text": "Wait for Eagle Hub's approval before posting or printing anything."},
+          {"text": " Add SGA's open-to-all-students line to every ad.", "when": {"fact": "sga", "is": true}}
+        ],
+        "office": "Your organization",
+        "sources": [
+          "ppm-advertising",
+          {"item": "sof-ads", "when": {"fact": "sga", "is": true}},
+          {"item": "lsi-printing", "when": {"has_activity": "printing"}}
+        ],
+        "short": "Advertise only after Eagle Hub approves",
+        "note": [
+          {"text": "LSI prints 200 pages a year for each organization for free (8.5×11, LSI Service Form, allow 24–48 hours).", "when": {"has_activity": "printing"}}
+        ]
+      }
+    }
+  ]
+}

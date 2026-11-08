@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "movie",
+  "title": "Movie license",
+  "description": "Showing a movie needs a public performance license or the studio's written permission.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2026-05-13",
+  "order": 170,
+  "primary_source": "ppm-movies",
+  "reads_fields": ["activities"],
+  "applies_when": {
+    "all": [
+      {"has_activity": "movie"},
+      {"fact": "on_campus", "is": true}
+    ]
+  },
+  "cases": [
+    {
+      "label": "movie on campus",
+      "when": "always",
+      "then": {
+        "verdict": "ACTION",
+        "summary": "Showing a movie at an event needs public performance rights. LSI allows it only when you've bought the license or have the studio's written permission.",
+        "action": "Buy the public performance license before the event (LSI uses Swank Motion Pictures), and keep the receipt.",
+        "office": "Swank Motion Pictures (LSI's vendor)",
+        "sources": ["ppm-movies"],
+        "short": "Buy the movie license",
+        "task_type": "preparation"
+      }
+    }
+  ]
+}

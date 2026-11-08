@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "id": "printing",
+  "title": "Printed flyers and banners",
+  "description": "Printing paid with university funds needs University Communications approval first.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2024-06-07",
+  "order": 180,
+  "primary_source": "pcard-printing",
+  "reads_fields": ["activities", "funding_source"],
+  "applies_when": {
+    "all": [
+      {"has_activity": "printing"},
+      {"fact": "university_money", "is": true}
+    ]
+  },
+  "cases": [
+    {
+      "label": "printing on university money",
+      "when": "always",
+      "then": {
+        "verdict": "ACTION",
+        "summary": "Printed items paid with university funds need University Communications approval before purchase.",
+        "action": "Send the design to University Communications for approval.",
+        "office": "University Communications",
+        "sources": ["pcard-printing", "lsi-printing"],
+        "short": "Get your flyer design approved",
+        "task_type": "official",
+        "alternative": "Use LSI's free printing instead: 200 pages a year per organization, 8.5×11 only, requested on the LSI Service Form (allow 24–48 hours)."
+      }
+    }
+  ]
+}

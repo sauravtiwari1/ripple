@@ -1,0 +1,302 @@
+{
+  "schema_version": 1,
+  "id": "food",
+  "title": "Food and catering",
+  "description": "Eagle Dining caters on campus; outside, donated, homemade and member-snack food each have their own rules. Off campus, university money still needs prior written approval.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2026-08-01",
+  "order": 50,
+  "primary_source": "catering-policy",
+  "reads_fields": ["food_amount", "food_source", "vendor", "funding_source", "members_only", "venue_name"],
+  "applies_when": {
+    "all": [
+      {"has_activity": "food"},
+      {"fact": "academic_space", "is": false},
+      {
+        "any": [
+          {
+            "all": [
+              {"fact": "on_campus", "is": false},
+              {"fact": "university_money", "is": true},
+              {"fact": "sga", "is": false}
+            ]
+          },
+          {
+            "all": [
+              {"fact": "on_campus", "is": true},
+              {"not": {"all": [{"has_activity": "bake_sale"}, {"fact": "food_route", "is": null}]}}
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "label": "off campus, university money",
+      "when": {"fact": "on_campus", "is": false},
+      "then": {
+        "verdict": "ACTION",
+        "summary": "Off campus, Eagle Dining isn't required. Food bought with university money still needs prior written approval.",
+        "action": "Get the Food Purchase Form signed by two people and approved by Procurement before buying food.",
+        "office": "Procurement (P-Card)",
+        "sources": ["pcard-food"],
+        "short": "Get the Food Purchase Form approved",
+        "task_type": "official",
+        "amount": {"calc": "food_cost_with_gratuity"},
+        "money_bucket": "needs_approval",
+        "food_route": "university_offcampus",
+        "sets": ["university_food_ok"]
+      }
+    },
+    {
+      "label": "donated or homemade near campus dining",
+      "when": {
+        "all": [
+          {"fact": "food_route", "in": ["donated", "homemade"]},
+          {"fact": "near_dining", "is": true},
+          {"not": {"fact": "members_only", "is": true}}
+        ]
+      },
+      "then": {
+        "verdict": "NOT_ALLOWED",
+        "summary": "The Snack Policy bans selling, giving away, or sampling food that isn't from Eagle Dining in or around the {venue_name}, because campus dining operates there.",
+        "action": "Move the food that isn't from Eagle Dining away from the {venue_name}.",
+        "office": "Auxiliary Services · Leadership & Student Involvement",
+        "sources": ["snack-locations"],
+        "short": "No food handouts here",
+        "alternative": "Pick a spot away from campus dining, such as a lawn or a residence hall, or order from Eagle Dining."
+      }
+    },
+    {
+      "label": "donated food",
+      "when": {"fact": "food_route", "is": "donated"},
+      "then": {
+        "verdict": "ACTION",
+        "title": "Donated food",
+        "summary": [
+          {"text": "Donated food is allowed when a licensed food business donates it, it arrives fully prepared, guests don't have to buy anything, and it's all served within two hours of delivery."},
+          {"text": " If you sell it, every dollar must go to a charity, a University Foundation account, or your national office.", "when": {"fact": "money_collected", "is": true}}
+        ],
+        "action": "Have the donor sign the charitable sales contractual service agreement (no payment or ads; you can thank them on programs or T-shirts), and turn it in to Student Activities, Box #5067.",
+        "office": "Student Activities (Box #5067)",
+        "sources": [
+          "snack-donated",
+          {"item": "snack-donated-resale", "when": {"fact": "money_collected", "is": true}}
+        ],
+        "short": "Get the donor's charitable agreement signed",
+        "task_type": "official",
+        "food_route": "donated"
+      }
+    },
+    {
+      "label": "homemade, members only",
+      "when": {
+        "all": [
+          {"fact": "food_route", "is": "homemade"},
+          {"fact": "members_only", "is": true}
+        ]
+      },
+      "then": {
+        "verdict": "ACTION",
+        "title": "Food your members make",
+        "summary": "When your group makes its own food for an event, a Food Safety–certified person must be on site. Meeting rooms allow no cooking and no crock pots or coffeepots.",
+        "action": "Name a Food Safety–certified member who'll be there, and ask LSI if you have questions about the process.",
+        "office": "Leadership & Student Involvement",
+        "sources": ["ppm-food-safety", "snack-meetings"],
+        "short": "Have a Food Safety–certified person there",
+        "task_type": "preparation",
+        "food_route": "homemade"
+      }
+    },
+    {
+      "label": "homemade, for guests",
+      "when": {"fact": "food_route", "is": "homemade"},
+      "then": {
+        "verdict": "ASK",
+        "title": "Food your members make",
+        "summary": "LSI's manual allows food your group makes if a Food Safety–certified person is on site, but LSI's FAQ says food for guests who aren't members must come from Eagle Dining. The two don't settle it for this event.",
+        "action": "Ask LSI whether you can serve food your members make to non-members, and who must be on site.",
+        "office": "Leadership & Student Involvement",
+        "sources": ["ppm-food-safety", "lsi-snack"],
+        "short": "Ask LSI about food your members make",
+        "task_type": "question"
+      }
+    },
+    {
+      "label": "member snacks on SGA money",
+      "when": {
+        "all": [
+          {"not": {"fact": "food_route", "is": "eagle_dining"}},
+          {"fact": "members_only", "is": true},
+          {"any": [{"fact": "food_amount", "is": null}, {"fact": "food_amount", "<=": 200}]},
+          {"fact": "sga", "is": true}
+        ]
+      },
+      "then": {
+        "verdict": "NOT_WITH_FUNDS",
+        "title": "Meeting snacks",
+        "summary": "SGA funding covers the $200 snack policy only for snacks bought through Eagle Dining, and not for events.",
+        "action": "Order the snacks through Eagle Dining, or pay from your own account.",
+        "office": "SGA (Chief Justice)",
+        "sources": ["sof-snacks"],
+        "short": "Switch the food to Eagle Dining",
+        "task_type": "preparation",
+        "amount": {"calc": "food_cost_with_gratuity"},
+        "money_bucket": "not_with_funds",
+        "alternative": "Order through Eagle Dining, or use your organization's own account for snacks under $200."
+      }
+    },
+    {
+      "label": "member snacks on university money",
+      "when": {
+        "all": [
+          {"not": {"fact": "food_route", "is": "eagle_dining"}},
+          {"fact": "members_only", "is": true},
+          {"any": [{"fact": "food_amount", "is": null}, {"fact": "food_amount", "<=": 200}]},
+          {"fact": "university_money", "is": true}
+        ]
+      },
+      "then": {
+        "verdict": "ACTION",
+        "title": "Meeting snacks",
+        "summary": "For meetings or events only for your members, you can bring in up to $200 of approved snacks (like chips, cookies, fruit, pizza, sandwiches, and soda) instead of using Eagle Dining. Food on university money also needs prior written approval.",
+        "action": "Keep it under $200 and on the approved list. Pizza and sandwiches must be delivered by the vendor. No crock pots or coffeepots, no cooking in the room, and clean up after. Get the Food Purchase Form approved before buying.",
+        "office": "Your organization → Procurement (P-Card)",
+        "sources": ["lsi-snack", "snack-meetings", "pcard-food"],
+        "short": "Keep meeting snacks under $200",
+        "task_type": "official",
+        "amount": {"calc": "food_cost_with_gratuity"},
+        "money_bucket": "needs_approval",
+        "food_route": "snacks",
+        "sets": ["university_food_ok"]
+      }
+    },
+    {
+      "label": "member snacks on the organization's own account",
+      "when": {
+        "all": [
+          {"not": {"fact": "food_route", "is": "eagle_dining"}},
+          {"fact": "members_only", "is": true},
+          {"any": [{"fact": "food_amount", "is": null}, {"fact": "food_amount", "<=": 200}]}
+        ]
+      },
+      "then": {
+        "verdict": "ACTION",
+        "title": "Meeting snacks",
+        "summary": "For meetings or events only for your members, you can bring in up to $200 of approved snacks (like chips, cookies, fruit, pizza, sandwiches, and soda) instead of using Eagle Dining.",
+        "action": "Keep it under $200 and on the approved list. Pizza and sandwiches must be delivered by the vendor. No crock pots or coffeepots, no cooking in the room, and clean up after.",
+        "office": "Your organization",
+        "sources": ["lsi-snack", "snack-meetings"],
+        "short": "Keep meeting snacks under $200",
+        "task_type": "preparation",
+        "amount": {"calc": "food_cost_with_gratuity"},
+        "food_route": "snacks"
+      }
+    },
+    {
+      "label": "outside caterer on university money",
+      "when": {
+        "all": [
+          {"fact": "food_route", "is": "caterer"},
+          {"fact": "university_money", "is": true}
+        ]
+      },
+      "then": {
+        "verdict": "NOT_WITH_FUNDS",
+        "summary": [
+          {"text": "USM's Catering Policy doesn't allow university money to buy food from an off-campus vendor for an event on campus. Eagle Dining caters all on-campus events."},
+          {"text": " SGA funding is university money.", "when": {"fact": "sga", "is": true}}
+        ],
+        "action": "Switch the food to Eagle Dining, or pay {vendor} another way.",
+        "office": "Eagle Dining · Auxiliary Services",
+        "sources": [
+          "catering-policy",
+          "ppm-catering",
+          "food-form-aramark",
+          {"item": "sof-fror", "when": {"fact": "sga", "is": true}}
+        ],
+        "short": "Switch the food to Eagle Dining",
+        "task_type": "preparation",
+        "amount": {"calc": "food_cost_with_gratuity"},
+        "money_bucket": "not_with_funds",
+        "alternative": [
+          {"text": "Order from Eagle Dining instead. {vendor} can be used only if Eagle Dining declines in writing (a first right of refusal), and university money then also needs Auxiliary Services' written exception."},
+          {"text": " If Eagle Dining issues one, email SGA.", "when": {"fact": "sga", "is": true}}
+        ]
+      }
+    },
+    {
+      "label": "outside caterer on the organization's own account",
+      "when": {"fact": "food_route", "is": "caterer"},
+      "then": {
+        "verdict": "ACTION",
+        "summary": "Eagle Dining caters all on-campus events. Using another caterer needs Eagle Dining's written release (a first right of refusal) first.",
+        "action": "Ask Eagle Dining for a written first right of refusal before booking {vendor}.",
+        "office": "Eagle Dining",
+        "sources": ["catering-policy", "lsi-food"],
+        "short": "Get Eagle Dining's written release",
+        "task_type": "official",
+        "amount": {"calc": "food_cost_with_gratuity"},
+        "money_bucket": "needs_approval",
+        "food_route": "caterer"
+      }
+    },
+    {
+      "label": "Eagle Dining on the organization's own account",
+      "when": {"fact": "own_account", "is": true},
+      "then": {
+        "verdict": "ACTION",
+        "title": "Catering order with Eagle Dining",
+        "summary": "Eagle Dining is the expected caterer for on-campus events, so no release is needed. Your organization pays with its own funds.",
+        "action": "Place the catering order with Eagle Dining.",
+        "office": "Eagle Dining",
+        "sources": ["catering-policy", "lsi-food"],
+        "short": "Order through Eagle Dining",
+        "task_type": "preparation",
+        "amount": {"calc": "food_cost_with_gratuity"},
+        "food_route": "eagle_dining",
+        "note": [
+          {"text": "Tell RIPPLE if the food comes from somewhere else.", "when": {"fact": "food_route", "is": null}}
+        ]
+      }
+    },
+    {
+      "label": "Eagle Dining on university money",
+      "when": "always",
+      "then": {
+        "verdict": "ACTION",
+        "summary": [
+          {"text": "Eagle Dining caters on-campus events."},
+          {"text": " SGA pays university resources like Eagle Dining up front from your approved funding.", "when": {"fact": "sga", "is": true}},
+          {"text": " Food on university money also needs prior written approval.", "when": {"fact": "sga", "is": false}}
+        ],
+        "action": [
+          {"text": "Order through Eagle Dining's catering site with your usm.edu email."},
+          {"text": " Then get the Food Purchase Form signed by two people and approved by Procurement before the order is final.", "when": {"fact": "sga", "is": false}}
+        ],
+        "office": [
+          {"text": "Eagle Dining"},
+          {"text": " → Procurement (P-Card)", "when": {"fact": "sga", "is": false}}
+        ],
+        "sources": [
+          "catering-policy",
+          "ppm-catering",
+          {"item": "sof-reimburse", "when": {"fact": "sga", "is": true}},
+          {"item": "food-form-aramark", "when": {"fact": "sga", "is": false}},
+          {"item": "pcard-food", "when": {"fact": "sga", "is": false}}
+        ],
+        "short": "Order through Eagle Dining",
+        "task_type": "official",
+        "amount": {"calc": "food_cost_with_gratuity"},
+        "money_bucket": "needs_approval",
+        "food_route": "eagle_dining",
+        "note": [
+          {"text": "Tell RIPPLE if the food comes from somewhere else.", "when": {"fact": "food_route", "is": null}}
+        ],
+        "sets": ["university_food_ok"]
+      }
+    }
+  ]
+}

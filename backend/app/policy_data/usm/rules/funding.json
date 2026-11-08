@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "funding",
+  "title": "Confirm whose money pays",
+  "description": "University purchasing rules apply until the officer confirms which account pays.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2026-08-01",
+  "order": 10,
+  "primary_source": "lsi-banking",
+  "reads_fields": ["funding_source"],
+  "applies_when": {"fact": "funding_unknown", "is": true},
+  "cases": [
+    {
+      "label": "funding not stated",
+      "when": "always",
+      "then": {
+        "verdict": "ASK",
+        "summary": "University purchasing rules are written for university-held funds. Your organization's own account is managed differently. Until this is confirmed, RIPPLE applies the university rules.",
+        "action": "Ask your advisor which account pays for each item.",
+        "office": "Advisor",
+        "sources": ["lsi-banking", "pcard-eligibility"],
+        "short": "Confirm who's paying",
+        "task_type": "question"
+      }
+    }
+  ]
+}

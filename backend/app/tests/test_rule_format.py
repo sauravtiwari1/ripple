@@ -36,24 +36,30 @@ def with_then(**changes) -> dict:
     return data
 
 
-# The example rules
+# The USM rule files
 
 
-def test_example_rules_load_as_a_set_and_round_trip_exactly():
-    rules = rf.load_rule_files(RULES_DIR, external_flags={"university_food_ok"})
-    assert sorted(r.id for r in rules) == ["apparel", "gift", "raffle", "register", "tax"]
+def test_the_rule_files_load_as_one_self_sufficient_set_and_round_trip_exactly():
+    rules = rf.load_rule_files(RULES_DIR)  # no outside flags needed
+    assert {r.id for r in rules} == set(rf._default_context()["rule_ids"])
     for rule in rules:
         on_disk = json.loads((RULES_DIR / f"{rule.id}.json").read_text(encoding="utf-8"))
         assert rf.dump_rule(rule) == on_disk
         assert rf.dump_rule(rf.parse_rule(rf.dump_rule(rule))) == on_disk
 
 
-def test_a_flag_reader_needs_an_earlier_setter_or_the_legacy_engine():
+def test_a_flag_reader_needs_an_earlier_setter_or_a_supplied_flag(tmp_path):
+    (tmp_path / "tax.json").write_bytes((RULES_DIR / "tax.json").read_bytes())
     with pytest.raises(rf.RuleFormatError) as caught:
-        rf.load_rule_files(RULES_DIR)
+        rf.load_rule_files(tmp_path)
     assert caught.value.problems == [
         "rule 'tax' reads flag 'university_food_ok' but no rule ordered before it sets it"
     ]
+    assert [r.id for r in rf.load_rule_files(tmp_path, external_flags={"university_food_ok"})] == [
+        "tax"
+    ]
+    (tmp_path / "food.json").write_bytes((RULES_DIR / "food.json").read_bytes())
+    assert sorted(r.id for r in rf.load_rule_files(tmp_path)) == ["food", "tax"]
 
 
 # Conditions: a closed language

@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "id": "gratuity",
+  "title": "Gratuity over 20%",
+  "description": "Gratuity above 20% on university-paid food needs written justification.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2025-09-07",
+  "order": 70,
+  "primary_source": "food-form-gratuity",
+  "reads_fields": ["gratuity_percent", "food_amount"],
+  "applies_when": {
+    "all": [
+      {"has_activity": "food"},
+      {"flag": "university_food_ok"},
+      {"fact": "quote_food", "is": true},
+      {"fact": "gratuity_percent", ">": 20},
+      {"fact": "food_amount", ">": 0}
+    ]
+  },
+  "cases": [
+    {
+      "label": "gratuity above the limit",
+      "when": "always",
+      "then": {
+        "verdict": "ACTION",
+        "summary": "The quote adds {gratuity_percent}% gratuity. Anything over 20% needs written justification.",
+        "action": "Ask {vendor} to quote gratuity at 20% or less, or write the justification.",
+        "office": "Your treasurer (with the vendor)",
+        "sources": ["food-form-gratuity"],
+        "short": "Get gratuity to 20% or justify it",
+        "task_type": "preparation",
+        "amount": {"calc": "gratuity_excess", "limit": 20}
+      }
+    }
+  ]
+}

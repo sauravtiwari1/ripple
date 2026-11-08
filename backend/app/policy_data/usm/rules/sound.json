@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "sound",
+  "title": "Amplified sound outdoors",
+  "description": "Outdoor amplified sound must be approved for the event under the Noise Policy.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2026-05-13",
+  "order": 160,
+  "primary_source": "ppm-noise",
+  "reads_fields": ["activities", "venue"],
+  "applies_when": {
+    "all": [
+      {"has_activity": "performer"},
+      {"fact": "on_campus", "is": true},
+      {"fact": "venue", "is": "outdoor_space"}
+    ]
+  },
+  "cases": [
+    {
+      "label": "performer outdoors",
+      "when": "always",
+      "then": {
+        "verdict": "INFO",
+        "summary": "Amplified sound that can be heard 50 feet away breaks the Noise Policy unless it's approved for your event.",
+        "action": "List your sound needs (DJ, speakers, times) on the Eagle Hub form.",
+        "office": "Leadership & Student Involvement",
+        "sources": ["ppm-noise"],
+        "short": "Amplified sound outdoors"
+      }
+    }
+  ]
+}

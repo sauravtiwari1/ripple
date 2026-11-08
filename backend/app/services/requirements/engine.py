@@ -7,11 +7,15 @@ When neither exists, the verdict is ASK: RIPPLE never guesses a policy outcome.
 
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
+from functools import cache
+from pathlib import Path
 from time import perf_counter_ns
 
 from app.schemas import QuoteFacts
 from app.services.requirements import facts as event_facts
+from app.services.requirements import rule_format as rf
 from app.services.requirements.calculators import joined, money  # noqa: F401  (re-exported)
+from app.services.requirements.evaluator import active_rules, evaluate_rules
 from app.services.requirements.facts import (  # noqa: F401  (re-exported for existing callers)
     DINING_ADJACENT,
     VENUES,
@@ -561,11 +565,49 @@ def short_line(r: dict) -> str:
     return SHORT_BY_VERDICT.get((r["id"], r["verdict"])) or SHORT.get(r["id"], r["title"])
 
 
+# Migration switch (Phase 5): rule IDs served from the decision tables in policy_data instead of
+# the Python below. Callers and tests may pass `table_ids` to evaluate_plan to override it.
+TABLE_RULE_IDS: frozenset[str] = frozenset(
+    {
+        "funding", "register", "org_registration", "academic_space", "food", "bake_sale",
+        "gratuity", "tax", "apparel", "gift", "raffle", "inflatable", "structures", "contract",
+        "performer", "sound", "movie", "printing", "police", "sga_funding", "sga_reimburse",
+        "sga_closeout", "advertising",
+    }
+)  # fmt: skip
+RULES_DIR = Path(__file__).resolve().parents[2] / "policy_data" / "usm" / "rules"
+# Which rule sets each cross-rule flag; while it isn't switched, the legacy value is supplied.
+FLAG_SETTERS = {"university_food_ok": "food", "police_paid": "police"}
+
+
+@cache
+def table_rules() -> tuple[rf.Rule, ...]:
+    """Every decision-table rule file, validated once per process."""
+    return tuple(rf.load_rule_files(RULES_DIR))
+
+
+def _with_table_rules(
+    out: list[dict], x, today: date, switched: frozenset[str], flags: dict[str, bool]
+) -> list[dict]:
+    """Replace switched rules' legacy outcomes with their decision-table outcomes, in order."""
+    unknown = switched - set(RULES)
+    if unknown:
+        raise ValueError(f"unknown rule IDs in the migration switch: {sorted(unknown)}")
+    rules = table_rules()
+    external = {k: v for k, v in flags.items() if FLAG_SETTERS[k] not in switched}
+    running = [r for r in active_rules(rules, today) if r.id in switched]
+    table_out, _ = evaluate_rules(running, x, external)
+    order = {r.id: r.order for r in rules}
+    kept = [r for r in out if r["id"] not in switched]
+    return sorted(kept + table_out, key=lambda r: order[r["id"]])
+
+
 def evaluate_plan(
     f: QuoteFacts,
     today: date,
     guidance: list[dict] | None = None,
     trace: dict | None = None,
+    table_ids: frozenset[str] | set[str] | None = None,
 ):
     start = perf_counter_ns()
     # Every condition below reads these registered facts (services/requirements/facts.py).
@@ -1308,9 +1350,14 @@ def evaluate_plan(
     for r in out:
         r["short"] = short_line(r)
 
+    flags = {"university_food_ok": bool(university_food_ok), "police_paid": police_paid}
     if trace is not None:
         # Cross-rule signals the decision tables model as flags (rule_format.FLAGS).
-        trace.update(university_food_ok=bool(university_food_ok), police_paid=police_paid)
+        trace.update(flags)
+
+    switched = TABLE_RULE_IDS if table_ids is None else frozenset(table_ids)
+    if switched:
+        out = _with_table_rules(out, x, today, switched, flags)
 
     return {
         **finish(out, f, today, guidance),

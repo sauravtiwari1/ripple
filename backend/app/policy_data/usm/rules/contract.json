@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "id": "contract",
+  "title": "Vendor agreements and signatures",
+  "description": "Students and cardholders can't sign vendor agreements; Procurement reviews and signs them.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2026-08-01",
+  "order": 140,
+  "primary_source": "contract-review",
+  "reads_fields": ["contract_terms", "activities"],
+  "applies_when": {"fact": "has_agreements", "is": true},
+  "cases": [
+    {
+      "label": "own account pays",
+      "when": {"fact": "own_account", "is": true},
+      "then": {
+        "verdict": "ASK",
+        "summary": "University contract rules cover agreements paid with university money. Your own account may be handled differently.",
+        "action": "Ask your advisor who reviews and signs {agreements} when your own account pays.",
+        "office": "Advisor",
+        "sources": ["contract-signature", "lsi-banking"],
+        "short": "Ask your advisor who signs agreements",
+        "task_type": "question"
+      }
+    },
+    {
+      "label": "university money",
+      "when": "always",
+      "then": {
+        "verdict": "ACTION",
+        "summary": "Students and cardholders can't sign vendor agreements. Procurement reviews and signs them, and it must be fully signed before anything is purchased.",
+        "action": "Email {agreements} to Procurement & Contract Services with the subject “Contract Review”.",
+        "office": "Procurement & Contract Services (214 Bond Hall)",
+        "sources": ["contract-signature", "contract-review"],
+        "short": "Send vendor agreements to Procurement",
+        "task_type": "official",
+        "lead": {
+          "days": 5,
+          "basis": "published_business_days",
+          "note": "initial review up to 5 business days; negotiation can take longer"
+        },
+        "depends_on": [{"item": "inflatable", "when": {"has_activity": "inflatable"}}]
+      }
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "sga_reimburse",
+  "title": "Paying outside vendors with SGA funds",
+  "description": "SGA pays up front only for university resources; the advisor pays everything else and is reimbursed.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2026-08-01",
+  "order": 210,
+  "primary_source": "sof-reimburse",
+  "reads_fields": ["funding_source", "activities", "location"],
+  "applies_when": {
+    "all": [
+      {"fact": "sga", "is": true},
+      {"fact": "has_sga_outside_costs", "is": true}
+    ]
+  },
+  "cases": [
+    {
+      "label": "costs SGA won't pay up front",
+      "when": "always",
+      "then": {
+        "verdict": "ACTION",
+        "summary": "SGA pays up front only for university resources, like Eagle Dining, Union and Thad Cochran rooms, University Photography, and the Payne Center. Anything else is paid first by your advisor or sponsoring department, then reimbursed, and only your advisor can be reimbursed. BSU and Wesley count as off-campus.",
+        "action": "Ask your advisor to pay for {sga_outside} and file for reimbursement (a Staff Reimbursement Voucher or an Interdepartmental Invoice).",
+        "office": "Advisor → SGA",
+        "sources": ["sof-reimburse"],
+        "short": "Have your advisor pay outside vendors",
+        "task_type": "preparation"
+      }
+    }
+  ]
+}

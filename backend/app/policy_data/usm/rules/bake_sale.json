@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "id": "bake_sale",
+  "title": "Bake sale rules",
+  "description": "Bake sales sell individually wrapped Snack Policy items, away from campus dining.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2026-08-01",
+  "order": 60,
+  "primary_source": "snack-bake-sales",
+  "reads_fields": ["activities", "venue_name"],
+  "applies_when": {
+    "all": [
+      {"has_activity": "bake_sale"},
+      {"fact": "on_campus", "is": true},
+      {"fact": "academic_space", "is": false}
+    ]
+  },
+  "cases": [
+    {
+      "label": "near campus dining",
+      "when": {"fact": "near_dining", "is": true},
+      "then": {
+        "verdict": "NOT_ALLOWED",
+        "summary": "The Snack Policy bans selling, giving away, or sampling bake sale items in or around the {venue_name}, because campus dining operates there.",
+        "action": "Move the bake sale items away from the {venue_name}.",
+        "office": "Auxiliary Services · Leadership & Student Involvement",
+        "sources": ["snack-locations"],
+        "short": "Move the bake sale away from dining",
+        "alternative": "Pick a spot away from campus dining, such as a lawn or a residence hall, or order from Eagle Dining."
+      }
+    },
+    {
+      "label": "bake sale elsewhere on campus",
+      "when": "always",
+      "then": {
+        "verdict": "ACTION",
+        "summary": "Student organizations can sell Snack Policy items if each one is individually wrapped. No pizza, sandwiches, or drinks, and no slicing or serving from a tray. Fundraising must have an educational or charitable purpose and can't compete with Eagle Dining.",
+        "action": "Wrap every item individually before the sale, and leave out pizza, sandwiches, and drinks.",
+        "office": "Your organization",
+        "sources": ["snack-bake-sales", "ppm-fundraising"],
+        "short": "Wrap every bake sale item",
+        "task_type": "preparation"
+      }
+    }
+  ]
+}

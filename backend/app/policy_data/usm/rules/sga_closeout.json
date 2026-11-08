@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "id": "sga_closeout",
+  "title": "Receipts and report for SGA",
+  "description": "SGA needs every receipt and a short report within two weeks after the event.",
+  "version": 1,
+  "status": "active",
+  "effective_from": "2026-08-01",
+  "order": 220,
+  "primary_source": "sof-closeout",
+  "reads_fields": ["funding_source", "event_date"],
+  "applies_when": {"fact": "sga", "is": true},
+  "cases": [
+    {
+      "label": "SGA pays",
+      "when": "always",
+      "then": {
+        "verdict": "ACTION",
+        "summary": "Nothing can be bought after the event date. Within two weeks after the event, SGA needs copies of every receipt and a short report with photos.",
+        "action": "Send the receipts to the SGA Advisor, and the report with photos to the SGA Advisor and the Chief Justice. Then save the report in RIPPLE (Record an answer, It happened to us), so next year's officer sees what worked.",
+        "office": "SGA (SGA Advisor and Chief Justice)",
+        "sources": ["sof-closeout"],
+        "short": "Send SGA receipts and a report",
+        "task_type": "preparation",
+        "lead": {"days": 14, "basis": "after_event", "note": "2 weeks after the event"},
+        "evidence": "The email that sent SGA your receipts and report"
+      }
+    }
+  ]
+}
