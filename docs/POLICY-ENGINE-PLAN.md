@@ -12,7 +12,18 @@ proposes updates. Humans approve changes.** Branch `simplify-assistant`; baselin
 | 1 Fact registry | Done | `services/requirements/facts.py` (37 facts: 16 input, 21 derived); legacy engine reads its conditions from it; 6,000 generated plans byte-identical before/after; 144 tests pass (112 + 32 new in `test_facts.py`); ruff clean |
 | 2 Decision-table format | Done | `services/requirements/rule_format.py`; 5 real rules in `app/policy_data/usm/rules/` (raffle, gift, apparel, tax, register) validate and round-trip byte-for-byte; all 67,913 legacy strings for those rules match a case (pattern check); 205 tests pass (+60 `test_rule_format.py`, +1 fact test); 6,000 plans still identical; ruff clean |
 | 3 Evaluator | Done | `services/requirements/evaluator.py` + `calculators.py`; legacy output steps split into `apply_office_answers()` / `apply_deadlines()` shared by both engines; the 5 JSON rules match the legacy engine on all 6,000 plans (30,000 rule results, every field, presence and order); 243 tests pass (+38 `test_evaluator.py`); 6,000-plan snapshot still identical; ruff clean |
-| 4 Output layer | Next | — |
+| 4 Output layer | Done | `services/requirements/outputs.py` holds every post-rule calculation (office answers, calendar/business/after-event deadlines, feasibility, offices, Decimal money buckets), moved byte-for-byte; `finish()` is the single entry used by both engines; `evaluator.evaluate_plan_from_rules()` is the full rule-driven pipeline in `evaluate_plan()`'s shape; 275 tests pass (+32 `test_outputs.py`); 6,000 plans identical; ruff clean |
+| 5 Migration | Next | — |
+
+**Phase 4 notes.** Downstream modules (`assistant/package.py`, `workflow/engine.py`,
+`documents/packet.py`) were audited: they react only to generic outcome fields (verdict, money
+bucket, `food_route`, stable rule IDs) and contain no policy decisions. Tests prove rule data can't set
+computed fields (`due_date`, `late`, `guidance`, `asked`, `ANSWERED`, evidence level 2). Two policy
+questions surfaced and are left as-is for equivalence: (a) an office answer's venue scope is ignored
+when the plan's venue is unknown (`applicable()`); (b) `feasibility()` still hard-codes LSI's 7-day
+form-approval date (`form_approved_by`), which no UI reads; it moves into the `register` rule data
+once the legacy engine is gone. Holiday handling isn't supported today (weekends only) and isn't added
+here, since it would change outputs; see `ripple-improvements/06`.
 
 **Phase 3 notes.** Kleene three-valued logic (`all`/`any`/`not` propagate unknown; `is`/`in` never
 unknown; `True` never equals `1`). A rule applies, and a case matches, only on `True`; unknown cases

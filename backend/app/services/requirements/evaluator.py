@@ -13,10 +13,14 @@ import re
 from collections.abc import Iterable, Mapping
 from datetime import date
 from decimal import Decimal
+from time import perf_counter_ns
 from typing import Any
 
+from app.schemas import QuoteFacts
+from app.services.requirements import facts as event_facts
 from app.services.requirements import rule_format as rf
 from app.services.requirements.calculators import CALCULATORS, joined, money
+from app.services.requirements.outputs import finish
 
 Truth = bool | None
 
@@ -224,3 +228,25 @@ def evaluate_rules(
         for flag in case.then.sets:
             flags[flag] = True
     return out, {k: v for k, v in flags.items() if k not in (external_flags or {})}
+
+
+def evaluate_plan_from_rules(
+    f: QuoteFacts,
+    today: date,
+    guidance: list[dict] | None,
+    rules: Iterable[rf.Rule],
+    external_flags: Mapping[str, bool] | None = None,
+) -> dict:
+    """The whole rule-driven pipeline, in the same shape as engine.evaluate_plan():
+
+    validated plan -> registered facts -> active decision tables -> Python output layer
+    (office answers, deadlines, feasibility). No network, no model, no randomness.
+    """
+    start = perf_counter_ns()
+    running = active_rules(rules, today)
+    out, _flags = evaluate_rules(running, event_facts.derive(f), external_flags)
+    return {
+        **finish(out, f, today, guidance),
+        "telemetry_rules": len(running),
+        "evaluation_ms": (perf_counter_ns() - start) / 1_000_000,
+    }
