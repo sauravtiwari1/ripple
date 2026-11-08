@@ -39,8 +39,9 @@ engine accepts an optional `trace` dict and records `university_food_ok` / `poli
 (antivirus or the editor scanning a freshly written file) holds the PDF and reportlab's open fails
 with `OSError: [Errno 22]`. Seen in 3 of 13 suite runs, all clustered right after servers were
 restarted and files created; every errored test passes in isolation, and the last 4 runs were clean.
-Suggested fix (separate change): have the seed skip rewriting a fixture PDF whose bytes are already
-identical, or write to a temp file and `os.replace` it.
+**Fixed** (separate commit, at the user's request): `seed.write_if_changed()` never rewrites a fixture
+whose bytes are unchanged and replaces changed ones atomically with a short retry
+(`tests/test_seed_fixtures.py`); 3 of 3 full suite runs clean afterwards.
 
 **Phase 2 notes.** Facts gained machine-readable types (`kind`, `values`, `nullable`; enum values
 read from the plan schema) and one new fact, `has_sga_outside_costs` (38 facts). The format accepts

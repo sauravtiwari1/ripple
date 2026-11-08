@@ -1,5 +1,8 @@
 import os
+import time
 from datetime import date, timedelta
+from io import BytesIO
+from pathlib import Path
 
 from reportlab.pdfgen import canvas
 from sqlalchemy import inspect
@@ -69,8 +72,37 @@ DEMO_USERS = {
 }
 
 
+def write_if_changed(path: Path, data: bytes, attempts: int = 5) -> bool:
+    """Write `data` only if the file differs, atomically. Returns True when it wrote.
+
+    Startup reseeds the fixture PDFs on every app start (dozens of times per test run). Rewriting
+    identical bytes gave antivirus/editors a chance to hold the file and fail the write on Windows.
+    Now an unchanged fixture is never opened for writing, and a changed one is written to a temp
+    file and swapped in with os.replace, retrying briefly if Windows reports the file busy.
+    """
+    path = Path(path)
+    try:
+        if path.read_bytes() == data:
+            return False
+    except OSError:
+        pass  # missing or momentarily unreadable: write it
+    temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    temp.write_bytes(data)
+    for attempt in range(attempts):
+        try:
+            os.replace(temp, path)
+            return True
+        except PermissionError:
+            if attempt == attempts - 1:
+                temp.unlink(missing_ok=True)
+                raise
+            time.sleep(0.1 * (attempt + 1))
+    return True
+
+
 def pdf(path, poisoned=False, receipt=False):
-    c = canvas.Canvas(str(path), invariant=1)  # byte-stable fixtures across reseeds
+    buffer = BytesIO()
+    c = canvas.Canvas(buffer, invariant=1)  # byte-stable fixtures across reseeds
     c.setTitle("RIPPLE fictional sample — not a real financial record")
     c.setFillColorRGB(0.08, 0.13, 0.19)
     c.rect(0, 735, 600, 108, fill=1, stroke=0)
@@ -121,6 +153,7 @@ def pdf(path, poisoned=False, receipt=False):
         c.drawString(45, y, line)
         y -= 20
     c.save()
+    write_if_changed(path, buffer.getvalue())
 
 
 def schema_is_current():
