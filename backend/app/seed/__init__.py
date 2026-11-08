@@ -5,8 +5,9 @@ from io import BytesIO
 from pathlib import Path
 
 from reportlab.pdfgen import canvas
-from sqlalchemy import inspect
+from sqlalchemy import inspect, select
 
+from app.auth import POLICY_OFFICE, POLICY_ROLE
 from app.db import ROOT, Base, SessionLocal, engine
 from app.models import (
     Document,
@@ -39,11 +40,20 @@ HERO_PLAN = {
     "activities": ["food", "giveaway_apparel", "gift_cards", "inflatable"],
     "funding_source": "university",
 }
+POLICY_REVIEWER = "policy-admin"
 DEMO_USERS = {
     "rha-treasurer": ("Maya Chen", "rha", "treasurer"),
     "rha-advisor": ("Dr. Jordan Ellis", "rha", "advisor"),
     "rha-incoming": ("Alex Rivera", "rha", "incoming_treasurer"),
     "ieee-officer": ("Sam Patel", "ieee", "officer"),
+    # Campus-wide policy reviewer (Phase 7): reviews rule versions, never student events.
+    POLICY_REVIEWER: ("Riley Morgan", POLICY_OFFICE, POLICY_ROLE),
+}
+ORGANIZATIONS = {
+    "rha": "Residence Hall Association",
+    "sga": "Student Government Association",
+    "ieee": "IEEE Student Chapter",
+    POLICY_OFFICE: "USM Policy Review (demo)",
 }
 
 
@@ -149,6 +159,25 @@ def upgrade_policy_tables():
             conn.exec_driver_sql("DROP TABLE policy_rules")
 
 
+def ensure_identities(db):
+    """Add seeded organizations, identities and memberships an older database lacks (for example
+    the policy reviewer). Never changes or removes existing ones."""
+    for id, name in ORGANIZATIONS.items():
+        if db.get(Organization, id) is None:
+            db.add(Organization(id=id, name=name))
+    for id, (name, _org, _role) in DEMO_USERS.items():
+        if db.get(User, id) is None:
+            db.add(User(id=id, name=name))
+    db.flush()
+    for id, (_name, org, role) in DEMO_USERS.items():
+        exists = db.scalar(
+            select(Membership.id).where(Membership.user_id == id, Membership.org_id == org)
+        )
+        if exists is None:
+            db.add(Membership(user_id=id, org_id=org, role=role))
+    db.flush()
+
+
 def sync_policy(db):
     """Make cited sources match code and add any version-controlled rule versions the database
     doesn't have yet. Never touches event data or rule versions already stored."""
@@ -185,21 +214,12 @@ def initialize():
         pdf(SAMPLES / name, poison, receipt)
     with SessionLocal() as db:
         if db.get(User, "rha-treasurer"):
-            # Existing data: keep events and knowledge, but bring policy records up to date.
+            # Existing data: keep events and knowledge, but bring identities and policy up to date.
+            ensure_identities(db)
             sync_policy(db)
             db.commit()
             return
-        for id, name in [
-            ("rha", "Residence Hall Association"),
-            ("sga", "Student Government Association"),
-            ("ieee", "IEEE Student Chapter"),
-        ]:
-            db.add(Organization(id=id, name=name))
-        for id, (name, org, role) in DEMO_USERS.items():
-            db.add(User(id=id, name=name))
-        db.flush()
-        for id, (_, org, role) in DEMO_USERS.items():
-            db.add(Membership(user_id=id, org_id=org, role=role))
+        ensure_identities(db)
         sync_policy(db)
         template = EventTemplate(
             org_id="rha",

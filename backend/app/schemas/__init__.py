@@ -1,6 +1,6 @@
 from datetime import date
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -190,3 +190,62 @@ class AssistantRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=3, max_length=2000)
     _screen = field_validator("text")(ensure_safe_text)
+
+
+# Policy review (campus policy reviewer only)
+
+Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
+class PolicyDraftCreate(BaseModel):
+    """A new draft version of an existing rule, in the decision-table format (rule_format.py)."""
+
+    model_config = ConfigDict(extra="forbid")
+    definition: dict
+    note: str | None = Field(None, max_length=500)
+    based_on: int | None = None
+    # Proposed date; the reviewer confirms or changes it when approving. Defaults to today.
+    effective_from: date | None = None
+    _screen = field_validator("note")(ensure_safe_text)
+
+
+class PolicyPreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    effective_from: date | None = None
+
+
+class PolicyApproval(BaseModel):
+    """Approve (and by default publish) exactly the impact preview the reviewer saw."""
+
+    model_config = ConfigDict(extra="forbid")
+    effective_from: date | None = None
+    note: str | None = Field(None, max_length=500)
+    preview_digest: Digest
+    publish: bool = True
+    _screen = field_validator("note")(ensure_safe_text)
+
+
+class PolicyPublish(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str | None = Field(None, max_length=500)
+    preview_digest: Digest
+    _screen = field_validator("note")(ensure_safe_text)
+
+
+class PolicyDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str = Field(min_length=1, max_length=500)
+    _screen = field_validator("note")(ensure_safe_text)
+
+
+class PolicyRollbackPreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    to_version: int = Field(ge=1)
+
+
+class PolicyRollback(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    to_version: int = Field(ge=1)
+    note: str = Field(min_length=1, max_length=500)
+    preview_digest: Digest
+    _screen = field_validator("note")(ensure_safe_text)

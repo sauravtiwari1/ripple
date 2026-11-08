@@ -66,7 +66,9 @@ def checksum(definition: dict) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def to_rule(row: PolicyRule, *, status: str | None = None) -> rf.Rule:
+def to_rule(
+    row: PolicyRule, *, status: str | None = None, effective_from: date | None = None
+) -> rf.Rule:
     """The validated rule model for a stored version. Refuses tampered or inconsistent rows."""
     where = f"{row.rule_id} v{row.version}"
     if checksum(row.definition) != row.checksum:
@@ -79,7 +81,7 @@ def to_rule(row: PolicyRule, *, status: str | None = None) -> rf.Rule:
         **row.definition,
         "version": row.version,
         "status": status or row.status,
-        "effective_from": row.effective_from.isoformat(),
+        "effective_from": (effective_from or row.effective_from).isoformat(),
     }
     try:
         return rf.parse_rule(data)
@@ -125,22 +127,65 @@ def _validate_after(
     db: Session, *, activate: PolicyRule | None = None, retire: Iterable[PolicyRule] = ()
 ) -> None:
     """Refuse a transition unless the resulting active set is valid on every date."""
-    leaving = {r.id for r in retire} | ({activate.id} if activate is not None else set())
-    rules = [to_rule(r) for r in _active_rows(db) if r.id not in leaving]
-    if activate is not None:
-        rules.append(to_rule(activate, status="active"))
-    problems = check_active_set(rules)
+    leaving = [*retire, *([activate] if activate is not None else [])]
+    add = to_rule(activate, status="active") if activate is not None else None
+    problems = check_active_set(_with(db, leaving=leaving, add=add))
     if problems:
         raise PolicyStoreError(problems)
 
 
-def _superseded(db: Session, row: PolicyRule) -> list[PolicyRule]:
+def _superseded(
+    db: Session, row: PolicyRule, effective_from: date | None = None
+) -> list[PolicyRule]:
     """Active versions of the same rule that `row` replaces: those dated on or after it."""
-    return [
+    day = effective_from or row.effective_from
+    return [r for r in _active_rows(db, row.rule_id) if r.id != row.id and r.effective_from >= day]
+
+
+def _with(
+    db: Session, *, leaving: Iterable[PolicyRule], add: rf.Rule | None = None
+) -> list[rf.Rule]:
+    """The active set with `leaving` rows removed and `add` (if any) added."""
+    gone = {r.id for r in leaving}
+    rules = [to_rule(r) for r in _active_rows(db) if r.id not in gone]
+    return rules + ([add] if add is not None else [])
+
+
+def rules_if_activated(
+    db: Session, row: PolicyRule, effective_from: date | None = None
+) -> list[rf.Rule]:
+    """The active set as it would be after activating `row` (optionally on another date), exactly
+    as `activate` would leave it. Nothing is written."""
+    _expect(row, "draft", "approved")
+    candidate = to_rule(row, status="active", effective_from=effective_from)
+    return _with(db, add=candidate, leaving=[row, *_superseded(db, row, effective_from)])
+
+
+def _rollback_plan(db: Session, rule_id: str, to_version: int):
+    target = db.scalar(
+        select(PolicyRule).where(PolicyRule.rule_id == rule_id, PolicyRule.version == to_version)
+    )
+    if target is None:
+        raise PolicyStoreError(f"{rule_id} has no version {to_version}")
+    if target.status not in ("active", "retired") or target.activated_at is None:
+        raise PolicyStoreError(
+            f"{rule_id} v{to_version} was never active; only a previously approved and "
+            "active version can be restored"
+        )
+    newer = [
         r
-        for r in _active_rows(db, row.rule_id)
-        if r.id != row.id and r.effective_from >= row.effective_from
+        for r in _active_rows(db, rule_id)
+        if (r.effective_from, r.version) > (target.effective_from, target.version)
     ]
+    if target.status == "active" and not newer:
+        raise PolicyStoreError(f"{rule_id} v{to_version} is already the current version")
+    return target, newer
+
+
+def rules_if_rolled_back(db: Session, rule_id: str, to_version: int) -> list[rf.Rule]:
+    """The active set as it would be after `rollback`. Nothing is written."""
+    target, newer = _rollback_plan(db, rule_id, to_version)
+    return _with(db, add=to_rule(target, status="active"), leaving=[target, *newer])
 
 
 def _human(actor: str | None) -> str:
@@ -218,9 +263,12 @@ def create_draft(
     origin: str = "manual",
     note: str | None = None,
     based_on: int | None = None,
+    effective_from: date | None = None,
 ) -> PolicyRule:
     """Store a new draft version of an existing rule ID. It runs only after approval and
-    activation. The version number is assigned here; lifecycle keys in `data` are ignored."""
+    activation. The version number is assigned here (`version`/`status` in `data` are ignored);
+    the proposed effective date is `effective_from`, else the one in `data`, and approval may
+    change it."""
     name = (actor or "").strip()
     if origin not in ("manual", "ai"):
         raise PolicyStoreError("origin must be 'manual' or 'ai'")
@@ -232,8 +280,11 @@ def create_draft(
     versions = [
         r.version for r in db.scalars(select(PolicyRule).where(PolicyRule.rule_id == rule_id))
     ]
+    lifecycle = {"version": max(versions, default=0) + 1, "status": "draft"}
+    if effective_from is not None:
+        lifecycle["effective_from"] = effective_from.isoformat()
     try:
-        rule = rf.parse_rule({**data, "version": max(versions, default=0) + 1, "status": "draft"})
+        rule = rf.parse_rule({**data, **lifecycle})
     except ValueError as exc:
         raise PolicyStoreError(str(exc)) from exc
     if based_on is not None:
@@ -350,23 +401,7 @@ def retire(db: Session, row_id: int, *, actor: str, note: str) -> PolicyRule:
 def rollback(db: Session, rule_id: str, to_version: int, *, actor: str, note: str) -> PolicyRule:
     """Re-activate a previously active version and retire every active version after it."""
     name, reason = _human(actor), _reason(note)
-    target = db.scalar(
-        select(PolicyRule).where(PolicyRule.rule_id == rule_id, PolicyRule.version == to_version)
-    )
-    if target is None:
-        raise PolicyStoreError(f"{rule_id} has no version {to_version}")
-    if target.status not in ("active", "retired") or target.activated_at is None:
-        raise PolicyStoreError(
-            f"{rule_id} v{to_version} was never active; only a previously approved and "
-            "active version can be restored"
-        )
-    newer = [
-        r
-        for r in _active_rows(db, rule_id)
-        if (r.effective_from, r.version) > (target.effective_from, target.version)
-    ]
-    if target.status == "active" and not newer:
-        raise PolicyStoreError(f"{rule_id} v{to_version} is already the current version")
+    target, newer = _rollback_plan(db, rule_id, to_version)
     _validate_after(db, activate=target, retire=newer)
     _retire(db, newer, "rolled_back", name, restored_version=to_version)
     from_status = target.status

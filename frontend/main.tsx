@@ -21,9 +21,14 @@ import "@radix-ui/colors/amber-dark.css";
 import "@radix-ui/colors/amber-dark-alpha.css";
 import "./app/globals.css";
 import Home from "./app/page";
+import PolicyReview from "./components/policy-review";
+
+// The campus policy reviewer has its own page; everything else is the event workspace.
+const Page =
+  location.pathname.replace(/\/+$/, "") === "/policy" ? PolicyReview : Home;
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <Home />
+    <Page />
   </StrictMode>,
 );

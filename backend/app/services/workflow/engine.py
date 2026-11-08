@@ -9,10 +9,9 @@ EVIDENCE = {
 }
 
 
-def sync_tasks(db, event, analysis):
-    """Tasks follow the requirements: one per actionable requirement, with real prerequisites."""
-    tasks = list(db.scalars(select(WorkflowTask).where(WorkflowTask.event_id == event.id)))
-    by_key = {t.key: t for t in tasks}
+def task_specs(requirements):
+    """The tasks an analysis implies: one per actionable requirement, with real prerequisites.
+    Pure, so a policy impact preview can compare task lists without touching the database."""
     specs = [
         {
             "key": "facts",
@@ -27,7 +26,7 @@ def sync_tasks(db, event, analysis):
             "answered": False,
         }
     ]
-    for r in analysis["requirements"]:
+    for r in requirements:
         if not r["task_type"]:
             continue
         answered = r["verdict"] == "ANSWERED"
@@ -76,6 +75,14 @@ def sync_tasks(db, event, analysis):
             "answered": False,
         }
     )
+    return specs
+
+
+def sync_tasks(db, event, analysis):
+    """Tasks follow the requirements: one per actionable requirement, with real prerequisites."""
+    tasks = list(db.scalars(select(WorkflowTask).where(WorkflowTask.event_id == event.id)))
+    by_key = {t.key: t for t in tasks}
+    specs = task_specs(analysis["requirements"])
     active = {s["key"] for s in specs}
     for t in tasks:
         t.active = t.key in active

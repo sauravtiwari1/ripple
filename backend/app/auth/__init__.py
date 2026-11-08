@@ -10,6 +10,8 @@ from app.db import get_db
 from app.models import Document, EventInstance, Membership, Session
 
 COOKIE = "ripple_session"
+# Policy is campus-wide: only this office's reviewers may change rule versions.
+POLICY_OFFICE, POLICY_ROLE = "usm-policy", "policy_admin"
 
 
 def digest(token):
@@ -85,3 +87,10 @@ def document_access(db, user, doc_id):
             "Restricted: last year's receipts are locked for your role.",
         )
     return doc
+
+
+def policy_reviewer(user):
+    """Campus policy reviewers only; an org role (advisor, treasurer) never reviews policy."""
+    if not any(m.org_id == POLICY_OFFICE and m.role == POLICY_ROLE for m in user["memberships"]):
+        raise HTTPException(403, "Only the campus policy reviewer can review policy rules.")
+    return user

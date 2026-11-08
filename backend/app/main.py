@@ -13,7 +13,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from sqlalchemy import and_, delete, or_, select, update
 
-from app.auth import COOKIE, digest, document_access, event_access, identity, issue, member
+from app.auth import (
+    COOKIE,
+    digest,
+    document_access,
+    event_access,
+    identity,
+    issue,
+    member,
+    policy_reviewer,
+)
 from app.db import DATA, get_db
 from app.models import (
     AuditEvent,
@@ -41,6 +50,13 @@ from app.schemas import (
     EventRename,
     FactUpdate,
     GuidanceCreate,
+    PolicyApproval,
+    PolicyDecision,
+    PolicyDraftCreate,
+    PolicyPreviewRequest,
+    PolicyPublish,
+    PolicyRollback,
+    PolicyRollbackPreview,
     QuoteFacts,
     Transition,
 )
@@ -58,8 +74,9 @@ from app.services.assistant.package import apply_wording, build_package
 from app.services.assistant.parser import local_parse, merge
 from app.services.documents.packet import compile_packet
 from app.services.extraction.parser import extract_pdf
-from app.services.policy import rule_store
+from app.services.policy import review, rule_store
 from app.services.policy.engine import evaluate
+from app.services.policy.rule_store import PolicyStoreError
 from app.services.requirements.engine import LEVELS, RULES, applicable, evaluate_plan, joined
 from app.services.security.documents import MAX_UPLOAD, inspect_pdf, safe_filename, validate_pdf
 from app.services.workflow.engine import audit, invalidate, recalculate, sync_tasks
@@ -399,6 +416,167 @@ def policies(user=Depends(identity), db=Depends(get_db)):
             for r in db.scalars(select(PolicyRule).order_by(PolicyRule.rule_id, PolicyRule.version))
         ],
     }
+
+
+# Policy review: campus policy reviewer only. Reading and previewing never change a rule;
+# approval and rollback must quote the digest of the preview the reviewer saw.
+
+
+def reviewer(user=Depends(identity)):
+    return policy_reviewer(user)
+
+
+def refused(exc: PolicyStoreError):
+    return HTTPException(409, "; ".join(exc.problems))
+
+
+def guidance_for(db):
+    return lambda org_id: visible_guidance(db, org_id)
+
+
+def checked_preview(preview: dict, quoted: str):
+    if preview["digest"] != quoted:
+        raise HTTPException(
+            409, "The impact has changed since you previewed it. Preview again before deciding."
+        )
+    if preview["impact"]["problems"]:
+        raise HTTPException(409, "; ".join(preview["impact"]["problems"]))
+
+
+@app.get("/api/policy/rules")
+def policy_rules(user=Depends(reviewer), db=Depends(get_db)):
+    return {"today": SCENARIO_DATE.isoformat(), "rules": review.rules_overview(db, SCENARIO_DATE)}
+
+
+@app.get("/api/policy/rules/{rule_id}")
+def policy_rule(rule_id: str, user=Depends(reviewer), db=Depends(get_db)):
+    if rule_id not in RULES:
+        raise HTTPException(404, "Rule not found.")
+    return review.rule_detail(db, rule_id, SCENARIO_DATE)
+
+
+@app.post("/api/policy/rules/{rule_id}/drafts")
+def policy_draft(rule_id: str, body: PolicyDraftCreate, user=Depends(reviewer), db=Depends(get_db)):
+    if rule_id not in RULES:
+        raise HTTPException(404, "Rule not found.")
+    if body.definition.get("id") != rule_id:
+        raise HTTPException(409, "The draft's id must match the rule it revises.")
+    try:
+        row = rule_store.create_draft(
+            db,
+            body.definition,
+            actor=user["id"],
+            note=body.note,
+            based_on=body.based_on,
+            effective_from=body.effective_from or SCENARIO_DATE,
+        )
+    except PolicyStoreError as exc:
+        db.rollback()
+        raise refused(exc) from exc
+    db.commit()
+    return {"version_id": row.id, **review.rule_detail(db, rule_id, SCENARIO_DATE)}
+
+
+@app.post("/api/policy/versions/{version_id}/preview")
+def policy_preview(
+    version_id: int, body: PolicyPreviewRequest, user=Depends(reviewer), db=Depends(get_db)
+):
+    try:
+        return review.activation_preview(
+            db, version_id, body.effective_from, SCENARIO_DATE, guidance_for(db)
+        )
+    except PolicyStoreError as exc:
+        raise refused(exc) from exc
+    finally:
+        db.rollback()  # previewing never writes
+
+
+@app.post("/api/policy/versions/{version_id}/approve")
+def policy_approve(
+    version_id: int, body: PolicyApproval, user=Depends(reviewer), db=Depends(get_db)
+):
+    try:
+        preview = review.activation_preview(
+            db, version_id, body.effective_from, SCENARIO_DATE, guidance_for(db)
+        )
+        checked_preview(preview, body.preview_digest)
+        row = rule_store.approve(
+            db, version_id, actor=user["id"], effective_from=body.effective_from, note=body.note
+        )
+        if body.publish:
+            rule_store.activate(db, version_id, actor=user["id"], note=body.note)
+    except PolicyStoreError as exc:
+        db.rollback()
+        raise refused(exc) from exc
+    except HTTPException:
+        db.rollback()
+        raise
+    db.commit()
+    return review.rule_detail(db, row.rule_id, SCENARIO_DATE)
+
+
+@app.post("/api/policy/versions/{version_id}/publish")
+def policy_publish(
+    version_id: int, body: PolicyPublish, user=Depends(reviewer), db=Depends(get_db)
+):
+    """Publish a version that was approved without publishing."""
+    try:
+        preview = review.activation_preview(db, version_id, None, SCENARIO_DATE, guidance_for(db))
+        checked_preview(preview, body.preview_digest)
+        row = rule_store.activate(db, version_id, actor=user["id"], note=body.note)
+    except PolicyStoreError as exc:
+        db.rollback()
+        raise refused(exc) from exc
+    except HTTPException:
+        db.rollback()
+        raise
+    db.commit()
+    return review.rule_detail(db, row.rule_id, SCENARIO_DATE)
+
+
+@app.post("/api/policy/versions/{version_id}/reject")
+def policy_reject(
+    version_id: int, body: PolicyDecision, user=Depends(reviewer), db=Depends(get_db)
+):
+    try:
+        row = rule_store.reject(db, version_id, actor=user["id"], note=body.note)
+    except PolicyStoreError as exc:
+        db.rollback()
+        raise refused(exc) from exc
+    db.commit()
+    return review.rule_detail(db, row.rule_id, SCENARIO_DATE)
+
+
+@app.post("/api/policy/rules/{rule_id}/rollback/preview")
+def policy_rollback_preview(
+    rule_id: str, body: PolicyRollbackPreview, user=Depends(reviewer), db=Depends(get_db)
+):
+    try:
+        return review.rollback_preview(
+            db, rule_id, body.to_version, SCENARIO_DATE, guidance_for(db)
+        )
+    except PolicyStoreError as exc:
+        raise refused(exc) from exc
+    finally:
+        db.rollback()
+
+
+@app.post("/api/policy/rules/{rule_id}/rollback")
+def policy_rollback(rule_id: str, body: PolicyRollback, user=Depends(reviewer), db=Depends(get_db)):
+    try:
+        preview = review.rollback_preview(
+            db, rule_id, body.to_version, SCENARIO_DATE, guidance_for(db)
+        )
+        checked_preview(preview, body.preview_digest)
+        rule_store.rollback(db, rule_id, body.to_version, actor=user["id"], note=body.note)
+    except PolicyStoreError as exc:
+        db.rollback()
+        raise refused(exc) from exc
+    except HTTPException:
+        db.rollback()
+        raise
+    db.commit()
+    return review.rule_detail(db, rule_id, SCENARIO_DATE)
 
 
 @app.get("/api/events", response_model=list[EventSummaryResponse])

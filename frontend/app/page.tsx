@@ -123,6 +123,7 @@ const demoUsers = [
   { id: "rha-advisor", label: "Jordan · RHA Advisor" },
   { id: "rha-incoming", label: "Alex · Incoming Treasurer" },
   { id: "ieee-officer", label: "Sam · IEEE Officer" },
+  { id: "policy-admin", label: "Riley · Policy reviewer" },
 ];
 const activityOptions: { id: Activity; label: string }[] = [
   { id: "food", label: "Food" },
@@ -401,6 +402,10 @@ function Workspace() {
   const readOnly =
     !connected || (role === "incoming_treasurer" && !!e && e.year < 2027);
   useEffect(() => {
+    // The campus policy reviewer has no student events; their screen is /policy.
+    if (role === "policy_admin") location.assign("/policy");
+  }, [role]);
+  useEffect(() => {
     const check = async () => {
       try {
         await api("/health");
@@ -619,6 +624,12 @@ function Workspace() {
   };
   const switchUser = async (id: string) =>
     perform(async () => {
+      if (id === "policy-admin") {
+        // Campus policy review is its own page; the reviewer has no student events.
+        await post("/demo/session", { user_id: id });
+        location.assign("/policy");
+        return;
+      }
       try {
         const next = await authenticatedWorkspace(id);
         commitWorkspace(next.user, next.collection, next.view);
