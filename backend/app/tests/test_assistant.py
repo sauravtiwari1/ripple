@@ -231,3 +231,59 @@ def test_wording_guard_rejects_new_dates_in_headline():
 
 def test_plan_draft_has_no_authority_fields():
     assert not {"approved", "evidence_available", "verified_by"} & set(PlanDraft.model_fields)
+
+
+def test_a_slow_model_never_keeps_the_student_waiting(client, monkeypatch):
+    import time
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("RIPPLE_OFFLINE", "0")
+    monkeypatch.setenv("RIPPLE_ASSISTANT_TIMEOUT", "0.5")
+    late = []
+
+    def slow(text, today):
+        time.sleep(3)
+        late.append("finished")
+        return local_parse("Something else entirely on Jan 5", today)
+
+    monkeypatch.setattr(llm, "extract", slow)
+    start = time.monotonic()
+    body = client.post(E + "/assistant", json={"text": CARNIVAL}).json()
+    assert time.monotonic() - start < 2.5  # answered at the budget, not when the model finished
+    assert body["assistant"]["source"] == "rules"
+    assert body["assistant"]["note"] == "The online assistant was slow, so RIPPLE read it directly."
+    assert (
+        body["view"]["facts"]["event_date"] == "2026-12-07"
+    )  # the built-in reading, not the late one
+
+
+def test_rewording_is_skipped_when_reading_used_up_the_budget(client, monkeypatch):
+    import time
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("RIPPLE_OFFLINE", "0")
+    monkeypatch.setenv("RIPPLE_ASSISTANT_TIMEOUT", "2.5")
+    calls = []
+
+    def fairly_slow(text, today):
+        time.sleep(1)
+        return local_parse(CARNIVAL, today)
+
+    monkeypatch.setattr(llm, "extract", fairly_slow)
+    monkeypatch.setattr(llm, "reword", lambda package: calls.append("reword"))
+    body = client.post(E + "/assistant", json={"text": CARNIVAL}).json()
+    assert body["assistant"]["source"] == "assistant"
+    assert calls == []  # under 2 s left: answer now instead of rewording
+    assert body["assistant"]["llm_calls"] == 1
+
+
+def test_within_raises_too_slow_and_passes_results_through():
+    import time
+
+    import pytest
+
+    assert llm.within(1, lambda x: x * 2, 21) == 42
+    with pytest.raises(llm.TooSlow):
+        llm.within(0.2, time.sleep, 2)
+    with pytest.raises(llm.TooSlow):
+        llm.within(0, lambda: 1)

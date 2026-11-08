@@ -1,6 +1,7 @@
 import asyncio
 import os
 import secrets
+import time
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -823,11 +824,16 @@ def assistant(event_id: int, body: AssistantRequest, user=Depends(identity), db=
     event, _ = event_access(db, user, event_id, True)
     meta = {"source": "rules", "model": None, "llm_calls": 0, "note": None}
     draft = None
+    # The student never waits longer than the assistant budget for the model; after that RIPPLE
+    # answers with its built-in parser. Verdicts come from the rules either way.
+    deadline = time.monotonic() + llm.assistant_budget()
     if llm.assistant_enabled():
         try:
             meta["llm_calls"] += 1
-            draft = llm.extract(body.text, SCENARIO_DATE)
+            draft = llm.within(deadline - time.monotonic(), llm.extract, body.text, SCENARIO_DATE)
             meta.update(source="assistant", model=llm.model())
+        except llm.TooSlow:
+            meta["note"] = "The online assistant was slow, so RIPPLE read it directly."
         except Exception:
             meta["note"] = "The online assistant was unavailable, so RIPPLE read it directly."
     if draft is None:
@@ -841,10 +847,11 @@ def assistant(event_id: int, body: AssistantRequest, user=Depends(identity), db=
     update_facts(db, event, user, FactUpdate(facts=planned, confirmed=False))
     view = event_view(db, event, user)
     package = view["package"]
-    if llm.assistant_enabled() and meta["source"] == "assistant":
+    remaining = deadline - time.monotonic()
+    if llm.assistant_enabled() and meta["source"] == "assistant" and remaining >= 2:
         try:
             meta["llm_calls"] += 1
-            wording = llm.reword(package)
+            wording = llm.within(remaining, llm.reword, package)
             package = apply_wording(
                 package, wording.headline, {line.id: line.text for line in wording.lines}
             )

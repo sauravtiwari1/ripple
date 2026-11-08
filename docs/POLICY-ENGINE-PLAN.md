@@ -44,6 +44,16 @@ parser on failure), so the Playwright suite must run against an offline backend 
 Stealth models may log prompts; policy proposals send only public policy text, but the student
 assistant sends (redacted) event descriptions.
 
+**AI time budgets (after Phase 10).** OpenRouter kept slow calls open past the HTTP client's
+25 s timeout (61 s measured), so hosted calls now run in a small worker pool with a wall-clock limit
+(`llm.within`): the student assistant gets 8 s in total (`RIPPLE_ASSISTANT_TIMEOUT`; reading first,
+rewording only if at least 2 s remain), then answers with the built-in parser and says the online
+assistant was slow; policy proposals get 120 s (`RIPPLE_POLICY_AI_TIMEOUT`) and a timeout is recorded
+as a failed proposal. Late answers are discarded. Live with `stealth/crouton-alpha`: 4 of 4 student
+messages hit the 8 s cap (8.1–8.2 s) and were answered by the built-in parser, correctly; with this
+model the assistant gains nothing from the AI, so `RIPPLE_ASSISTANT_AI=0` gives the same answers
+instantly.
+
 **Phase 9 notes.** The model sees only: the rule's current definition, the format description
 (`rule_format` docstring) and its vocabulary (facts with kinds and values, operators, activities,
 flags, placeholders, calculators, verdicts, task types, lead bases, money buckets, source and rule IDs),

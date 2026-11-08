@@ -6,6 +6,8 @@ Without OPENROUTER_API_KEY, or with RIPPLE_OFFLINE=1, nothing is sent anywhere.
 """
 
 import os
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import date
 
 from pydantic import BaseModel, Field
@@ -34,6 +36,41 @@ def assistant_enabled() -> bool:
     """The student assistant may use the model. RIPPLE_ASSISTANT_AI=0 keeps it on the built-in
     parser (instant, offline) while policy proposals can still use the key."""
     return enabled() and os.getenv("RIPPLE_ASSISTANT_AI", "1") != "0"
+
+
+# Hosted calls run in a few worker threads so callers can stop waiting on a wall clock: the HTTP
+# client's own timeout doesn't fire while the provider keeps the connection alive (measured: 61 s
+# against a 25 s timeout). An abandoned call finishes in the background and its result is dropped.
+_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="ripple-llm")
+
+
+class TooSlow(RuntimeError):
+    """The model didn't answer within the time allowed."""
+
+
+def _seconds(name: str, default: float) -> float:
+    try:
+        return max(0.0, float(os.getenv(name, default)))
+    except ValueError:
+        return default
+
+
+def assistant_budget() -> float:
+    """Total seconds a student waits for the online assistant (reading + rewording) before RIPPLE
+    answers with its built-in parser. RIPPLE_ASSISTANT_TIMEOUT, default 8."""
+    return _seconds("RIPPLE_ASSISTANT_TIMEOUT", 8.0)
+
+
+def within(seconds: float, fn, *args):
+    """fn(*args), or TooSlow if it takes longer than `seconds` of wall-clock time."""
+    if seconds <= 0:
+        raise TooSlow("no time left")
+    future = _POOL.submit(fn, *args)
+    try:
+        return future.result(timeout=seconds)
+    except FutureTimeout:
+        future.cancel()
+        raise TooSlow(f"no answer within {seconds:g} s") from None
 
 
 def model() -> str:

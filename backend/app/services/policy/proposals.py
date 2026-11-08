@@ -234,7 +234,12 @@ def available() -> bool:
     return llm.enabled()
 
 
-def ask_openrouter(prompt: list[dict]) -> RuleProposal:
+def policy_budget() -> float:
+    """Seconds a reviewer waits for a proposal (RIPPLE_POLICY_AI_TIMEOUT, default 120)."""
+    return llm._seconds("RIPPLE_POLICY_AI_TIMEOUT", 120.0)
+
+
+def _ask(prompt: list[dict]) -> RuleProposal:
     return llm._client().chat.completions.create(
         model=model_name(),
         response_model=RuleProposal,
@@ -242,6 +247,10 @@ def ask_openrouter(prompt: list[dict]) -> RuleProposal:
         temperature=0,
         messages=prompt,
     )
+
+
+def ask_openrouter(prompt: list[dict]) -> RuleProposal:
+    return llm.within(policy_budget(), _ask, prompt)
 
 
 def propose(

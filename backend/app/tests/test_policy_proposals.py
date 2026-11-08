@@ -266,3 +266,16 @@ def test_the_assistant_switch_leaves_policy_proposals_available(monkeypatch):
     assert (llm.assistant_enabled(), proposals.available()) == (True, True)
     monkeypatch.setenv("RIPPLE_OFFLINE", "1")
     assert (llm.assistant_enabled(), proposals.available()) == (False, False)
+
+
+def test_a_hung_policy_model_call_is_recorded_as_a_failure(db, monkeypatch):
+    import time
+
+    monkeypatch.setenv("RIPPLE_POLICY_AI_TIMEOUT", "0.3")
+    monkeypatch.setattr(proposals, "_ask", lambda prompt: time.sleep(3))
+    start = time.monotonic()
+    row = proposals.propose(db, rule_id="gift", actor="policy-admin", today=TODAY,
+                            note="Has the gift card rule changed?",
+                            ask=proposals.ask_openrouter)  # fmt: skip
+    assert time.monotonic() - start < 2
+    assert row.status == "failed" and "TooSlow" in row.error

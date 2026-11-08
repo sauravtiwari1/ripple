@@ -18,7 +18,7 @@ Stack: FastAPI + SQLAlchemy + SQLite backend, Vite + React 19 + TypeScript front
 - Frontend (127.0.0.1:3000), from `frontend/`: `npm ci` once, then `npm run dev` (proxies `/api` to :8000).
   Use `127.0.0.1`, not `localhost` (session cookies are host-specific). `scripts/*.sh` are macOS/Linux only.
 - Offline/pitch: set `RIPPLE_OFFLINE=1` (no LLM, no calendar download; the saved calendar copy is still read).
-- Backend tests: `python -m pytest app/tests -q` from `backend/` with the venv's python (386 tests). Lint:
+- Backend tests: `python -m pytest app/tests -q` from `backend/` with the venv's python (390 tests). Lint:
   `python -m ruff check app` (ruff is not in requirements.txt; `pip install ruff` first).
 - Frontend checks: `npm run typecheck`, `npm run lint`, `npm run build`; browser tests `npm run test:e2e`
   (resets the demo database; never run during a presentation). Run them against an offline backend
@@ -89,7 +89,9 @@ Stack: FastAPI + SQLAlchemy + SQLite backend, Vite + React 19 + TypeScript front
 - SQLite with `create_all`, no Alembic; documents store absolute file paths.
 - Optional LLM uses OpenRouter (`OPENROUTER_MODEL`, default `openrouter/free`; this machine's
   git-ignored `.env` sets `stealth/crouton-alpha`). `OPENROUTER_POLICY_MODEL` for proposals;
-  `RIPPLE_ASSISTANT_AI=0` keeps the student assistant offline-fast. Never commit `.env`.
+  `RIPPLE_ASSISTANT_AI=0` keeps the student assistant offline-fast. Hosted calls are capped on a wall
+  clock (`llm.within`; `RIPPLE_ASSISTANT_TIMEOUT` 8 s total, `RIPPLE_POLICY_AI_TIMEOUT` 120 s), then
+  fall back; the HTTP timeout alone doesn't stop a slow OpenRouter call. Never commit `.env`.
 - Calendar feed hides most locations, so "similar" means same kind of event at the same time, not place.
 - `frontend/app/page.tsx` is ~2,600 lines; no `.gitattributes`, so Windows `autocrlf` treats sample PDFs as text.
 - Kept from the original engine for equivalence (fix deliberately, updating the digest): gratuity of 30%
