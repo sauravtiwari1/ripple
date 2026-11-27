@@ -189,3 +189,7 @@ Backend tests use a temporary SQLite database. The browser tests start the serve
 - Next-year replay is currently fixed to 2027.
 - SQLite with `create_all` and no migrations; production use would need Alembic, hardened file storage, malware scanning, rate limiting, and an institutional privacy and security review.
 - Policy sources were retrieved in November 2026 and must be re-checked before being relied on. No FERPA compliance or university approval is claimed.
+
+## License
+
+Released under the [MIT License](./LICENSE).
