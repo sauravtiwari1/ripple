@@ -1,12 +1,9 @@
-"""Acceptance criteria from the policy-engine brief, and its final-goal workflow, end to end.
+"""End-to-end tests for the data-driven policy engine.
 
-"USM updates a policy threshold. RIPPLE detects the change, the LLM proposes a structured rule
-update with an exact source quotation, the advisor reviews its impact on existing events, and
-approves it. The updated rule takes effect without changing Python code. Students continue
-receiving deterministic policy evaluations without any LLM calls."
-
-Criteria 2 (the original 112 tests) and 4 (the existing demo) are checked outside pytest:
-`python scripts/check_baseline_tests.py` and the Playwright suite. See docs/ACCEPTANCE.md.
+Covers the full policy-update workflow: a cited source changes, the watcher detects it, the
+language model proposes a structured rule update with an exact source quotation, a reviewer
+previews its impact on existing events and approves it, and the updated rule takes effect without
+any Python change. Student evaluations remain deterministic and never call a language model.
 """
 
 import hashlib
@@ -53,7 +50,7 @@ def requirement(view: dict, rule_id: str) -> dict | None:
 # 1. All 23 existing rules are represented by the new architecture.
 
 
-def test_criterion_1_every_rule_is_a_stored_decision_table(client):
+def test_every_rule_is_a_stored_decision_table(client):
     with SessionLocal() as db:
         rows = list(db.scalars(select(PolicyRule).where(PolicyRule.status == "active")))
         assert sorted(r.rule_id for r in rows) == sorted(RULES)
@@ -67,7 +64,7 @@ def test_criterion_1_every_rule_is_a_stored_decision_table(client):
 # 3. Generated event plans produce equivalent outputs under both engines.
 
 
-def test_criterion_3_outputs_match_the_original_engine_on_6000_plans():
+def test_outputs_match_the_original_engine_on_6000_plans():
     # Matched the original engine exactly until the old code was removed (ORIGINAL_ENGINE_DIGEST);
     # GOLDEN_DIGEST adds only the deliberate, plan-by-plan-verified corrections listed in
     # test_policy_equivalence.py.
@@ -206,7 +203,7 @@ def test_final_goal_workflow(client, monkeypatch, tmp_path):
 # 5. An administrator can manually edit a threshold without changing Python (no AI involved).
 
 
-def test_criterion_5_manual_threshold_edit(client):
+def test_threshold_edit_needs_no_python_change(client):
     code_before = python_fingerprint()
     login(client, "policy-admin")
     d = next(

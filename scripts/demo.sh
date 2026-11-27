@@ -2,7 +2,7 @@
 set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 if [[ ! -x "$PROJECT_DIR/backend/.venv/bin/python" || ! -f "$PROJECT_DIR/frontend/dist/index.html" ]]; then
-  echo "Prepare before the pitch: install dependencies, then run npm run build in frontend."
+  echo "Install dependencies and run "npm run build" in frontend first; see README.md."
   exit 1
 fi
 export RIPPLE_ENV=development
@@ -29,5 +29,5 @@ if [[ "$ready" != 1 ]]; then echo "Backend startup timed out; no frontend was st
 cd "$PROJECT_DIR/frontend"
 npm run start &
 pids+=("$!")
-echo "RIPPLE pitch mode: http://127.0.0.1:3000 · local extraction only · internet not required"
+echo "RIPPLE offline demo: http://127.0.0.1:3000 · local extraction only · internet not required"
 wait

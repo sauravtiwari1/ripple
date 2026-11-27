@@ -151,7 +151,7 @@ test("seven-step demo uses real APIs, no internet, no navigation, and restarts",
   expect(navigations).toBe(0);
   expect(Date.now() - started).toBeLessThan(60000);
   await page.screenshot({
-    path: "test-results/pitch-replay.png",
+    path: "test-results/replay.png",
     fullPage: true,
   });
   await page.getByRole("button", { name: "Restart", exact: true }).click();

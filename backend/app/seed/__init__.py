@@ -24,7 +24,7 @@ from app.schemas import QuoteFacts
 from app.services.policy import rule_store
 from app.services.requirements.engine import CITATIONS, file_rules
 
-# "Today" in the demo: the pitch is on Monday, Nov 9 2026.
+# Fixed "today" for the synthetic demo data (override with SCENARIO_DATE).
 SCENARIO_DATE = date.fromisoformat(os.getenv("SCENARIO_DATE", "2026-11-09"))
 # The hero event: 23 days out, inside LSI's 4-week minimum for a special event.
 HERO_DATE = SCENARIO_DATE + timedelta(days=23)
@@ -46,7 +46,7 @@ DEMO_USERS = {
     "rha-advisor": ("Dr. Jordan Ellis", "rha", "advisor"),
     "rha-incoming": ("Alex Rivera", "rha", "incoming_treasurer"),
     "ieee-officer": ("Sam Patel", "ieee", "officer"),
-    # Campus-wide policy reviewer (Phase 7): reviews rule versions, never student events.
+    # Campus-wide policy reviewer: reviews rule versions, never student events.
     POLICY_REVIEWER: ("Riley Morgan", POLICY_OFFICE, POLICY_ROLE),
 }
 ORGANIZATIONS = {

@@ -1,0 +1,3 @@
+# Keep binary fixtures byte-exact and shell scripts runnable on every platform.
+*.pdf binary
+*.sh text eol=lf
